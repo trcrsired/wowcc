@@ -1,0 +1,965 @@
+#include "internal.h"
+
+namespace wowcc::wasm2lua
+{
+
+namespace
+{
+
+class byte_reader
+{
+public:
+	byte_reader(u8 const *data, sz size, sz base_offset) noexcept
+		: data_(data), size_(size), base_offset_(base_offset)
+	{
+	}
+
+	sz pos() const noexcept
+	{
+		return pos_;
+	}
+
+	sz absolute() const noexcept
+	{
+		return base_offset_ + pos_;
+	}
+
+	sz remaining() const noexcept
+	{
+		return size_ - pos_;
+	}
+
+	[[noreturn]] void bad(char const *msg) const throws
+	{
+		fail_cstr(msg, absolute());
+	}
+
+	u8 read_u8() throws
+	{
+		if (pos_ >= size_)
+		{
+			bad("unexpected end of input");
+		}
+		return data_[pos_++];
+	}
+
+	u8 const *read_bytes(sz n) throws
+	{
+		if (n > remaining())
+		{
+			bad("unexpected end of input");
+		}
+		u8 const *p{data_ + pos_};
+		pos_ += n;
+		return p;
+	}
+
+	void skip(sz n) throws
+	{
+		if (n > remaining())
+		{
+			bad("unexpected end of input");
+		}
+		pos_ += n;
+	}
+
+	u32 read_fixed_u32() throws
+	{
+		u8 const *p{read_bytes(4)};
+		return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) |
+			   (static_cast<u32>(p[3]) << 24);
+	}
+
+	u64 read_fixed_u64() throws
+	{
+		u64 lo{static_cast<u64>(read_fixed_u32())};
+		u64 hi{static_cast<u64>(read_fixed_u32())};
+		return lo | (hi << 32);
+	}
+
+	u64 read_uleb(u32 max_bits) throws
+	{
+		u64 result{};
+		u32 shift{};
+		u32 bytes{};
+		u32 const max_bytes{(max_bits + 6u) / 7u};
+		for (;;)
+		{
+			u8 const b{read_u8()};
+			++bytes;
+			if (bytes > max_bytes)
+			{
+				bad("unsigned LEB128 too long");
+			}
+			if (shift >= 64)
+			{
+				bad("unsigned LEB128 too long");
+			}
+			u64 low{static_cast<u64>(b & 0x7F)};
+			if (shift + 7 > 64)
+			{
+				u32 const avail{64 - shift};
+				if ((low >> avail) != 0)
+				{
+					bad("unsigned LEB128 overflow");
+				}
+				low &= ((static_cast<u64>(1) << avail) - 1);
+			}
+			result |= low << shift;
+			if ((b & 0x80) == 0)
+			{
+				if (max_bits < 64 && (result >> max_bits) != 0)
+				{
+					bad("unsigned LEB128 overflow");
+				}
+				return result;
+			}
+			shift += 7;
+		}
+	}
+
+	i64 read_sleb(u32 max_bits) throws
+	{
+		u64 result{};
+		u32 shift{};
+		u32 bytes{};
+		u8 last{};
+		u32 const max_bytes{(max_bits + 6u) / 7u};
+		for (;;)
+		{
+			last = read_u8();
+			++bytes;
+			if (bytes > max_bytes)
+			{
+				bad("signed LEB128 too long");
+			}
+			if (shift < 64)
+			{
+				u64 low{static_cast<u64>(last & 0x7F)};
+				if (shift + 7 > 64)
+				{
+					u32 const avail{64 - shift};
+					u8 const sign_bit{static_cast<u8>((low >> (avail - 1)) & 1)};
+					u8 const upper{static_cast<u8>(low >> avail)};
+					u8 const expected{static_cast<u8>(sign_bit ? ((1u << (7 - avail)) - 1u) : 0u)};
+					if (upper != expected)
+					{
+						bad("signed LEB128 overflow");
+					}
+					low &= ((static_cast<u64>(1) << avail) - 1);
+				}
+				result |= low << shift;
+			}
+			if ((last & 0x80) == 0)
+			{
+				break;
+			}
+			shift += 7;
+			if (bytes >= max_bytes)
+			{
+				bad("signed LEB128 too long");
+			}
+		}
+		u32 const encoded_bits{bytes * 7};
+		if (bytes * 7 > max_bits)
+		{
+			u32 const start{(bytes - 1) * 7};
+			u8 const payload{static_cast<u8>(last & 0x7F)};
+			if (start < max_bits)
+			{
+				u32 const k{max_bits - start};
+				u8 const sign_bit{static_cast<u8>((payload >> (k - 1)) & 1)};
+				u8 const upper{static_cast<u8>(payload >> k)};
+				u8 const expected{static_cast<u8>(sign_bit ? ((1u << (7 - k)) - 1u) : 0u)};
+				if (upper != expected)
+				{
+					bad("signed LEB128 overflow");
+				}
+			}
+			else
+			{
+				if (payload != 0 && payload != 0x7F)
+				{
+					bad("signed LEB128 overflow");
+				}
+			}
+		}
+		if ((last & 0x40) != 0 && encoded_bits < 64)
+		{
+			result |= (~static_cast<u64>(0)) << encoded_bits;
+		}
+		return static_cast<i64>(result);
+	}
+
+	u32 read_u32() throws
+	{
+		return static_cast<u32>(read_uleb(32));
+	}
+
+	u64 read_u64() throws
+	{
+		return read_uleb(64);
+	}
+
+	i32 read_s32() throws
+	{
+		return static_cast<i32>(read_sleb(32));
+	}
+
+	i64 read_s64() throws
+	{
+		return read_sleb(64);
+	}
+
+	i64 read_s33() throws
+	{
+		return read_sleb(33);
+	}
+
+	byte_reader sub(sz n) throws
+	{
+		if (n > remaining())
+		{
+			bad("section extends past end of file");
+		}
+		byte_reader r{data_ + pos_, n, base_offset_ + pos_};
+		pos_ += n;
+		return r;
+	}
+
+	void expect_end() const throws
+	{
+		if (pos_ != size_)
+		{
+			bad("trailing bytes in section");
+		}
+	}
+
+private:
+	u8 const *data_;
+	sz size_;
+	sz pos_{};
+	sz base_offset_;
+};
+
+valtype read_valtype(byte_reader &r) throws
+{
+	u8 const b{r.read_u8()};
+	if (!is_valtype_byte(b))
+	{
+		fail_cstr("unsupported or invalid value type", r.absolute() - 1);
+	}
+	return valtype_from_byte(b);
+}
+
+limits read_limits(byte_reader &r) throws
+{
+	u8 const flags{r.read_u8()};
+	if (flags != 0 && flags != 1)
+	{
+		fail_cstr("invalid limits flags", r.absolute() - 1);
+	}
+	limits lim{};
+	lim.min = r.read_u32();
+	if (flags == 1)
+	{
+		lim.has_max = true;
+		lim.max = r.read_u32();
+	}
+	return lim;
+}
+
+vec<u8> read_name(byte_reader &r) throws
+{
+	u32 const len{r.read_u32()};
+	if (len > r.remaining())
+	{
+		fail_cstr("name length exceeds input", r.absolute());
+	}
+	u8 const *p{r.read_bytes(static_cast<sz>(len))};
+	vec<u8> out;
+	out.reserve(static_cast<sz>(len));
+	for (u32 i{}; i < len; ++i)
+	{
+		out.push_back(p[i]);
+	}
+	return out;
+}
+
+const_expr read_const_expr(byte_reader &r) throws
+{
+	const_expr e{};
+	bool got{};
+	for (;;)
+	{
+		sz const op_off{r.absolute()};
+		u8 const op{r.read_u8()};
+		if (op == 0x0B)
+		{
+			if (!got)
+			{
+				fail_cstr("empty constant expression", op_off);
+			}
+			return e;
+		}
+		if (got)
+		{
+			fail_cstr("constant expression must contain exactly one instruction", op_off);
+		}
+		switch (op)
+		{
+		case 0x41:
+		{
+			i32 const v{r.read_s32()};
+			e.type = valtype::i32;
+			e.bits = static_cast<u64>(static_cast<u32>(v));
+			got = true;
+			break;
+		}
+		case 0x42:
+		{
+			i64 const v{r.read_s64()};
+			e.type = valtype::i64;
+			e.bits = static_cast<u64>(v);
+			got = true;
+			break;
+		}
+		case 0x43:
+		{
+			u32 const bits{r.read_fixed_u32()};
+			e.type = valtype::f32;
+			e.bits = static_cast<u64>(bits);
+			got = true;
+			break;
+		}
+		case 0x44:
+		{
+			u64 const bits{r.read_fixed_u64()};
+			e.type = valtype::f64;
+			e.bits = bits;
+			got = true;
+			break;
+		}
+		case 0x23:
+		{
+			e.is_global_get = true;
+			e.global_index = r.read_u32();
+			got = true;
+			break;
+		}
+		default:
+			fail_cstr("unsupported instruction in constant expression", op_off);
+		}
+	}
+}
+
+void read_blocktype(byte_reader &r, instr &ins) throws
+{
+	ins.imm = r.read_s33();
+}
+
+void read_memarg(byte_reader &r, instr &ins) throws
+{
+	ins.a = r.read_u32(); // alignment exponent
+	ins.offset = static_cast<u64>(r.read_u32());
+}
+
+instr read_instr(byte_reader &r) throws
+{
+	instr ins{};
+	ins.src_offset = r.absolute();
+	u8 const op{r.read_u8()};
+	ins.op = static_cast<u16>(op);
+	switch (op)
+	{
+	// control
+	case 0x00:
+	case 0x01:
+	case 0x05:
+	case 0x0B:
+	case 0x0F:
+	case 0x1A:
+	case 0x1B:
+		break;
+	case 0x02:
+	case 0x03:
+	case 0x04:
+		read_blocktype(r, ins);
+		break;
+	case 0x0C:
+	case 0x0D:
+		ins.a = r.read_u32();
+		break;
+	case 0x0E:
+	{
+		u32 const count{r.read_u32()};
+		if (count > r.remaining())
+		{
+			fail_cstr("br_table target count exceeds input", r.absolute());
+		}
+		ins.labels.reserve(static_cast<sz>(count) + 1u);
+		for (u32 i{}; i < count; ++i)
+		{
+			ins.labels.push_back(r.read_u32());
+		}
+		ins.a = r.read_u32(); // default target
+		break;
+	}
+	case 0x10:
+		ins.a = r.read_u32();
+		break;
+	case 0x11:
+		ins.a = r.read_u32();
+		ins.b = r.read_u32();
+		break;
+	// variables
+	case 0x20:
+	case 0x21:
+	case 0x22:
+	case 0x23:
+	case 0x24:
+		ins.a = r.read_u32();
+		break;
+	// memory
+	case 0x28:
+	case 0x29:
+	case 0x2A:
+	case 0x2B:
+	case 0x2C:
+	case 0x2D:
+	case 0x2E:
+	case 0x2F:
+	case 0x30:
+	case 0x31:
+	case 0x32:
+	case 0x33:
+	case 0x34:
+	case 0x35:
+	case 0x36:
+	case 0x37:
+	case 0x38:
+	case 0x39:
+	case 0x3A:
+	case 0x3B:
+	case 0x3C:
+	case 0x3D:
+	case 0x3E:
+		read_memarg(r, ins);
+		break;
+	case 0x3F:
+	case 0x40:
+		ins.a = r.read_u32();
+		break;
+	// constants
+	case 0x41:
+		ins.imm = static_cast<i64>(r.read_s32());
+		break;
+	case 0x42:
+		ins.imm = r.read_s64();
+		break;
+	case 0x43:
+		ins.imm = static_cast<i64>(static_cast<u64>(r.read_fixed_u32()));
+		break;
+	case 0x44:
+		ins.imm = static_cast<i64>(r.read_fixed_u64());
+		break;
+	default:
+		if (op == 0xFC)
+		{
+			u32 const sub{r.read_u32()};
+			if (sub <= 11u || (sub >= 19u && sub <= 22u))
+			{
+				ins.op = static_cast<u16>(0xFC00u + sub);
+				switch (sub)
+				{
+				case 8: // memory.init dataidx memidx
+					ins.a = r.read_u32();
+					ins.b = r.read_u32();
+					break;
+				case 9: // data.drop dataidx
+					ins.a = r.read_u32();
+					break;
+				case 10: // memory.copy dstmem srcmem
+					ins.a = r.read_u32();
+					ins.b = r.read_u32();
+					break;
+				case 11: // memory.fill memidx
+					ins.a = r.read_u32();
+					break;
+				default:
+					break;
+				}
+				break;
+			}
+			fail(::fast_io::concat_fast_io("unsupported opcode 0xfc prefix subopcode ", sub), ins.src_offset);
+		}
+		if ((op >= 0x45 && op <= 0xBF) || (op >= 0xC0 && op <= 0xC4))
+		{
+			break; // no immediates
+		}
+		fail(::fast_io::concat_fast_io("unsupported opcode 0x", static_cast<u32>(op)), ins.src_offset);
+	}
+	return ins;
+}
+
+void parse_type_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("type count exceeds section size", r.absolute());
+	}
+	mod.types.reserve(static_cast<sz>(count));
+	for (u32 i{}; i < count; ++i)
+	{
+		sz const off{r.absolute()};
+		u8 const tag{r.read_u8()};
+		if (tag != 0x60)
+		{
+			fail_cstr("invalid function type tag", off);
+		}
+		functype ft{};
+		u32 const pc{r.read_u32()};
+		if (pc > r.remaining())
+		{
+			fail_cstr("parameter count exceeds section size", r.absolute());
+		}
+		ft.params.reserve(static_cast<sz>(pc));
+		for (u32 j{}; j < pc; ++j)
+		{
+			ft.params.push_back(read_valtype(r));
+		}
+		u32 const rc{r.read_u32()};
+		if (rc > r.remaining())
+		{
+			fail_cstr("result count exceeds section size", r.absolute());
+		}
+		ft.results.reserve(static_cast<sz>(rc));
+		for (u32 j{}; j < rc; ++j)
+		{
+			ft.results.push_back(read_valtype(r));
+		}
+		mod.types.push_back(ft);
+	}
+}
+
+void parse_import_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("import count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		import_entry e{};
+		e.module_name = read_name(r);
+		e.field_name = read_name(r);
+		sz const kind_off{r.absolute()};
+		u8 const kind{r.read_u8()};
+		u32 const import_index{static_cast<u32>(mod.imports.size())};
+		switch (kind)
+		{
+		case 0:
+			e.kind = import_kind::func;
+			e.type_index = r.read_u32();
+			mod.func_type_indices.push_back(e.type_index);
+			++mod.imported_func_count;
+			break;
+		case 1:
+		{
+			e.kind = import_kind::table;
+			sz const elem_off{r.absolute()};
+			u8 const elemtype{r.read_u8()};
+			if (elemtype != 0x70)
+			{
+				fail_cstr("unsupported table element type", elem_off);
+			}
+			e.lim = read_limits(r);
+			table_desc td{};
+			td.lim = e.lim;
+			td.imported = true;
+			td.import_index = import_index;
+			mod.tables.push_back(td);
+			++mod.imported_table_count;
+			break;
+		}
+		case 2:
+		{
+			e.kind = import_kind::memory;
+			e.lim = read_limits(r);
+			memory_desc md{};
+			md.lim = e.lim;
+			md.imported = true;
+			md.import_index = import_index;
+			mod.memories.push_back(md);
+			++mod.imported_memory_count;
+			break;
+		}
+		case 3:
+		{
+			e.kind = import_kind::global;
+			e.global_type = read_valtype(r);
+			sz const mut_off{r.absolute()};
+			u8 const m{r.read_u8()};
+			if (m != 0 && m != 1)
+			{
+				fail_cstr("invalid global mutability", mut_off);
+			}
+			e.global_mutable = (m == 1);
+			global_desc gd{};
+			gd.type = e.global_type;
+			gd.mut = e.global_mutable;
+			gd.imported = true;
+			gd.import_index = import_index;
+			mod.globals.push_back(gd);
+			++mod.imported_global_count;
+			break;
+		}
+		default:
+			fail_cstr("invalid import kind", kind_off);
+		}
+		mod.imports.push_back(e);
+	}
+}
+
+void parse_function_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("function count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		mod.func_type_indices.push_back(r.read_u32());
+	}
+}
+
+void parse_table_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("table count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		sz const elem_off{r.absolute()};
+		u8 const elemtype{r.read_u8()};
+		if (elemtype != 0x70)
+		{
+			fail_cstr("unsupported table element type", elem_off);
+		}
+		table_desc td{};
+		td.lim = read_limits(r);
+		mod.tables.push_back(td);
+	}
+}
+
+void parse_memory_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("memory count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		memory_desc md{};
+		md.lim = read_limits(r);
+		mod.memories.push_back(md);
+	}
+}
+
+void parse_global_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("global count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		global_desc gd{};
+		gd.type = read_valtype(r);
+		sz const mut_off{r.absolute()};
+		u8 const m{r.read_u8()};
+		if (m != 0 && m != 1)
+		{
+			fail_cstr("invalid global mutability", mut_off);
+		}
+		gd.mut = (m == 1);
+		gd.init = read_const_expr(r);
+		mod.globals.push_back(gd);
+	}
+}
+
+void parse_export_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("export count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		export_entry e{};
+		e.name = read_name(r);
+		sz const kind_off{r.absolute()};
+		u8 const kind{r.read_u8()};
+		switch (kind)
+		{
+		case 0:
+			e.kind = export_kind::func;
+			break;
+		case 1:
+			e.kind = export_kind::table;
+			break;
+		case 2:
+			e.kind = export_kind::memory;
+			break;
+		case 3:
+			e.kind = export_kind::global;
+			break;
+		default:
+			fail_cstr("invalid export kind", kind_off);
+		}
+		e.index = r.read_u32();
+		mod.exports.push_back(e);
+	}
+}
+
+void parse_element_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("element segment count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		elem_segment seg{};
+		seg.table_index = r.read_u32();
+		seg.offset = read_const_expr(r);
+		u32 const n{r.read_u32()};
+		if (n > r.remaining())
+		{
+			fail_cstr("element function count exceeds section size", r.absolute());
+		}
+		seg.func_indices.reserve(static_cast<sz>(n));
+		for (u32 j{}; j < n; ++j)
+		{
+			seg.func_indices.push_back(r.read_u32());
+		}
+		mod.elems.push_back(seg);
+	}
+}
+
+void parse_code_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("code body count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		sz const body_size_off{r.absolute()};
+		u32 const body_size{r.read_u32()};
+		byte_reader body{r.sub(static_cast<sz>(body_size))};
+		func_body fb{};
+		fb.body_offset = body.absolute();
+		u32 const local_group_count{body.read_u32()};
+		if (local_group_count > body.remaining())
+		{
+			fail_cstr("local group count exceeds body size", body.absolute());
+		}
+		u64 total_locals{};
+		for (u32 j{}; j < local_group_count; ++j)
+		{
+			local_decl ld{};
+			ld.count = body.read_u32();
+			ld.type = read_valtype(body);
+			total_locals += static_cast<u64>(ld.count);
+			if (total_locals > 1000000u)
+			{
+				fail_cstr("too many locals", body.absolute());
+			}
+			fb.locals.push_back(ld);
+		}
+		while (body.remaining() > 0)
+		{
+			fb.code.push_back(read_instr(body));
+		}
+		if (fb.code.size() == 0 || fb.code.back().op != 0x0B)
+		{
+			fail_cstr("function body does not end with end", body_size_off);
+		}
+		mod.bodies.push_back(fb);
+	}
+}
+
+void parse_data_section(byte_reader &r, wasm_module &mod) throws
+{
+	u32 const count{r.read_u32()};
+	if (count > r.remaining())
+	{
+		fail_cstr("data segment count exceeds section size", r.absolute());
+	}
+	for (u32 i{}; i < count; ++i)
+	{
+		data_segment seg{};
+		sz const flags_off{r.absolute()};
+		u32 const flags{r.read_u32()};
+		if (flags == 1u)
+		{
+			seg.passive = true;
+		}
+		else if (flags == 2u)
+		{
+			seg.memory_index = r.read_u32();
+			seg.offset = read_const_expr(r);
+		}
+		else if (flags == 0u)
+		{
+			seg.memory_index = 0;
+			seg.offset = read_const_expr(r);
+		}
+		else
+		{
+			fail_cstr("invalid data segment flags", flags_off);
+		}
+		u32 const len{r.read_u32()};
+		if (len > r.remaining())
+		{
+			fail_cstr("data segment length exceeds section size", r.absolute());
+		}
+		u8 const *p{r.read_bytes(static_cast<sz>(len))};
+		seg.bytes.reserve(static_cast<sz>(len));
+		for (u32 j{}; j < len; ++j)
+		{
+			seg.bytes.push_back(p[j]);
+		}
+		mod.data.push_back(seg);
+	}
+}
+
+} // namespace
+
+wasm_module parse_wasm(u8 const *data, sz size, str const &filename) throws
+{
+	g_diag.file = filename;
+	g_diag.active = false;
+	g_diag.offset = 0;
+	g_diag.message.clear();
+	if (size < 8)
+	{
+		fail_cstr("file is too small to be a WebAssembly module", 0);
+	}
+	byte_reader r{data, size, 0};
+	u8 const *magic{r.read_bytes(4)};
+	if (magic[0] != 0x00 || magic[1] != 0x61 || magic[2] != 0x73 || magic[3] != 0x6D)
+	{
+		fail_cstr("invalid WebAssembly magic", 0);
+	}
+	u32 const version{r.read_fixed_u32()};
+	if (version != 1)
+	{
+		fail_cstr("unsupported WebAssembly version", 4);
+	}
+
+	wasm_module mod{};
+	u8 last_section_rank{};
+	bool has_function_section{};
+	bool has_code_section{};
+	u32 function_section_count{};
+	while (r.remaining() > 0)
+	{
+		sz const sec_off{r.absolute()};
+		u8 const id{r.read_u8()};
+		u32 const sec_size{r.read_u32()};
+		byte_reader sec{r.sub(static_cast<sz>(sec_size))};
+		if (id != 0)
+		{
+			if (id > 12)
+			{
+				fail(::fast_io::concat_fast_io("unsupported section id ", static_cast<u32>(id)), sec_off);
+			}
+			u8 const rank{static_cast<u8>(id == 12 ? 10 : (id == 10 ? 11 : (id == 11 ? 12 : id)))};
+			if (rank <= last_section_rank)
+			{
+				fail_cstr("section out of order or duplicated", sec_off);
+			}
+			last_section_rank = rank;
+		}
+		switch (id)
+		{
+		case 0:
+			sec.skip(sec.remaining()); // custom section
+			break;
+		case 1:
+			parse_type_section(sec, mod);
+			break;
+		case 2:
+			parse_import_section(sec, mod);
+			break;
+		case 3:
+			parse_function_section(sec, mod);
+			has_function_section = true;
+			function_section_count = static_cast<u32>(mod.func_type_indices.size()) - mod.imported_func_count;
+			break;
+		case 4:
+			parse_table_section(sec, mod);
+			break;
+		case 5:
+			parse_memory_section(sec, mod);
+			break;
+		case 6:
+			parse_global_section(sec, mod);
+			break;
+		case 7:
+			parse_export_section(sec, mod);
+			break;
+		case 8:
+		{
+			if (mod.has_start)
+			{
+				fail_cstr("duplicate start section", sec_off);
+			}
+			mod.has_start = true;
+			mod.start_index = sec.read_u32();
+			break;
+		}
+		case 9:
+			parse_element_section(sec, mod);
+			break;
+		case 10:
+			has_code_section = true;
+			parse_code_section(sec, mod);
+			break;
+		case 11:
+			parse_data_section(sec, mod);
+			break;
+		case 12:
+			mod.has_data_count = true;
+			mod.data_count = sec.read_u32();
+			break;
+		default:
+			break;
+		}
+		sec.expect_end();
+	}
+	if (has_function_section != has_code_section)
+	{
+		fail_cstr("function and code sections must both be present or both absent", size);
+	}
+	if (mod.bodies.size() != static_cast<sz>(function_section_count))
+	{
+		fail_cstr("function and code section counts differ", size);
+	}
+	validate_module(mod, filename);
+	return mod;
+}
+
+} // namespace wowcc::wasm2lua

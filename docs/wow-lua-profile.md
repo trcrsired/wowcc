@@ -1,0 +1,219 @@
+# Target profile: Vanilla Lua on WoW (`vanillalua-wow`)
+
+The primary output target triple is `vanillalua-wow` (architecture
+`vanillalua`, target/OS `wow`): the Lua 5.1 environment embedded in World of
+Warcraft, as used by AddOns (including vanilla-era clients). Generated code
+must run without LuaJIT, without compiled native modules, and without access
+to host I/O.
+
+The generated module uses a browser-WebAssembly-style API surface:
+`module.instantiate(imports)` with a nested import object
+(`imports[module_name][field_name]`) returning an instance table with
+`instance.exports`. The compiler does not provide platform or WASI APIs; any
+host imports are supplied by the AddOn/user (like a browser page supplying
+its own `importObject`).
+
+## Language and sandbox rules
+
+Generated Lua must use only syntax and library features available in Lua 5.1
+and present in the WoW AddOn sandbox.
+
+### Forbidden syntax (newer Lua or LuaJIT)
+
+- `goto` and `::label::` (Lua 5.2+) — this is why wasm control flow cannot be
+  emitted as labels/gotos.
+- Bitwise operators `&`, `|`, `~`, `<<`, `>>` and integer division `//`
+  (Lua 5.3+).
+- Hex string escapes `\xHH` and line-break escape `\z` (Lua 5.2+) — use
+  three-digit decimal escapes `\ddd` (and escape quotes/backslashes) in
+  string literals.
+- `<const>` / `<close>` variable attributes (Lua 5.4).
+- `table.pack`, `table.unpack`, `rawlen`, `math.tointeger`, `string.pack`,
+  `string.unpack`, `string.packsize`, `utf8` library (Lua 5.2+/5.3+). Use
+  Lua 5.1 equivalents (`unpack` if needed, `#`, manual byte handling).
+- `bit32` library, LuaJIT `bit`, `ffi`, `jit`, `ffi` cdata/structs.
+- Integer subtype behavior; all numbers are IEEE-754 doubles.
+- `math.log(x, base)` — do not rely on the optional base argument; use
+  `math.log(x) / math.log(2)` or other helpers if needed.
+
+### Forbidden host APIs
+
+Generated modules must not touch:
+
+- `io`, `os`, `package`, `debug`, `arg`, `require` for runtime libraries;
+- `dofile`, `loadfile`, `load`, `loadstring` for runtime code generation;
+- `_G` (no global pollution); generated code runs in a local scope and
+  returns its module table;
+- WoW-specific APIs (CreateFrame, C_* namespaces, etc.) inside generated
+  runtime helpers. AddOn bindings belong to import functions supplied by the
+  host.
+
+Available basics include Lua 5.1 `math` (`floor`, `ceil`, `abs`, `min`, `max`,
+`sqrt`, `pow`, `ldexp`, `frexp`, `log`, `huge`), `string` (`byte`, `char`,
+`len`, `sub`, `format`, `find`, `gsub`), `table` (`insert`, `remove`,
+`concat`, `sort`), `pairs`, `ipairs`, `next`, `type`, `tostring`, `tonumber`,
+`setmetatable`, `getmetatable`, `pcall`, `xpcall`, `error`, `assert`, `select`,
+`unpack`, `coroutine`. Feature-detect anything nonessential; do not depend on
+`string.format` `%q` edge cases or locale-dependent formatting for numeric
+semantics.
+
+## Number representation
+
+Lua 5.1 numbers are doubles, and WoW Lua does not provide a distinct integer
+type.
+
+- **i32**: canonical signed 32-bit value stored as a double in
+  `[-2147483648, 2147483647]`.
+  - `u32(x)`: if `x < 0` then `x + 4294967296` else `x`.
+  - `i32(x)`: `x = x % 4294967296`; if `x >= 2147483648` then `x -= 4294967296`.
+  - Bit operations take/return canonical signed i32 values (equivalent to
+    LuaJIT `bit.tobit` behavior) but are implemented with arithmetic only.
+- **i64**: two-lane tables `{lo, hi}` whose lanes are unsigned 32-bit values in
+  `[0, 4294967295]`. All i64 operations are pure-Lua helpers; tables are small
+  and do not use userdata/metatables unless measured and justified. Wide
+  arithmetic (`i64.add128`, `i64.sub128`, `i64.mul_wide_s`, `i64.mul_wide_u`)
+  returns two i64 lanes (low then high), matching WebAssembly multi-value
+  results.
+- **f32/f64**: Lua doubles hold f64 exactly. Every f32-producing operation,
+  load, and store must round to IEEE-754 binary32 via an explicit `f32_round`
+  helper (using `frexp`/`ldexp` arithmetic or equivalent pure-Lua code) so
+  NaN/infinity/signed-zero/subnormal behavior matches WebAssembly.
+- **Conversions**: follow WebAssembly trapping semantics for
+  `trunc_f*_s/u` (out-of-range or NaN traps), and preserve bit patterns for
+  `reinterpret` using arithmetic bit helpers (no `string.pack`, which is not
+  in Lua 5.1).
+
+## Control flow without `goto`
+
+WebAssembly body control flow is structured, but `br`/`br_if`/`br_table` can
+target any enclosing block and carry result values. Lua 5.1 has no labeled
+break or goto.
+
+Initial correctness-first strategy:
+
+1. Parse each function into basic blocks and explicit branch targets
+   (including block/loop parameters and result values).
+2. Model the operand stack as explicit virtual registers (SSA-like values or
+   stack slots).
+3. Emit a per-function **basic-block state machine**:
+
+   ```lua
+   local pc = <entry>
+   while pc do
+       if pc == <id> then
+           -- block body; sets pc, or returns
+       elseif pc == <id2> then
+           ...
+       else
+           error("invalid pc")
+       end
+   end
+   ```
+
+   To avoid O(N) linear dispatch in large functions, emit a balanced binary
+   search tree over `pc` comparisons (or an equivalent table dispatch when
+   it does not violate Lua 5.1 limits). No `goto` appears anywhere.
+
+Later, a structuring/relooper-style pass can recover `while`/`if` nested Lua
+control flow for hot functions while preserving the same semantics. The
+initial implementation should prioritize correctness and compatibility over
+speed.
+
+## Lua 5.1 limits to respect in codegen
+
+- Maximum 200 local variables per function; capture upvalues and function
+  parameter limits apply. Do not emit one Lua local per SSA value blindly.
+  Use liveness/destination reuse for temporaries, and spill excess virtual
+  registers to a per-frame table beyond a safe local threshold (e.g. reserve
+  headroom for runtime temporaries).
+- No `goto`; avoid extremely deep expression nesting (Lua parser/stack
+  limits) by materializing temporaries.
+- Strings are byte strings; binary data is handled via decimal escapes or
+  byte tables. Keep generated line lengths and chunk functions within reason;
+  very large modules may need multiple emitted helper functions.
+- Circular references and `__index` metatables work in Lua 5.1, but prefer
+  explicit tables and functions for runtime state.
+
+## Memory model
+
+- WebAssembly linear memory is a byte-addressed array of pages (64 KiB each),
+  little-endian, initially zeroed, with optional maximum from the memory type.
+- Representation: paged table of 32-bit cells (16,384 cells per 64 KiB page).
+  Missing cells/pages read as zero; writes allocate cells lazily so growing
+  does not require zero-filling every cell eagerly.
+- Store raw 32-bit bit patterns in cells for all types, including f32/f64:
+  - `write32` stores a 32-bit cell; `read32` returns it.
+  - f32 store converts the Lua number to b32 bits, then writes a cell; f32
+    load reads bits and converts back to a Lua number (f64 load reads two
+    cells and reconstructs).
+  - This keeps integer and floating-point memory aliasing exact without the
+    old wasm2lua `_fp_map` fast path. A later optimization may cache floats
+    while preserving aliasing invalidation.
+- Every load/store checks address validity (`addr + size <= mem_len`, with
+  WebAssembly u32 overflow handling) and traps cleanly on violation.
+- `memory.grow` returns the old page count or `-1` on failure/maximum
+  violation; new pages are zero.
+- Data segments are applied during module initialization at their constant or
+  imported-global-based offsets, with bounds checks.
+
+## Module interface (browser-style API)
+
+Generated Lua is a chunk that returns a module table resembling the browser
+WebAssembly API:
+
+```lua
+local module = dofile("example.lua")
+local instance = module.instantiate({
+    env = { log = function(x) print(x) end },
+    wasi_snapshot_preview1 = { proc_exit = function(code) error("exit " .. code) end },
+})
+local result = instance.exports.add(2, 3)
+```
+
+- `module.instantiate([imports])`: creates a fresh, isolated instance
+  (function state, memory, globals, and tables are per-instance). `imports`
+  is nested by module name and field name, like a browser `importObject`.
+  Instantiation resolves imports, allocates memories/tables, evaluates global
+  initializers, applies element/data segments, and runs the WebAssembly
+  `start` function if present.
+- Returns `{ exports = ... }`; exported functions are callable as
+  `instance.exports.name(...)`, multi-value returns follow normal Lua
+  multiple-return semantics. Exported memories are memory objects with
+  `pages`, `read8/16/32`, `write8/16/32`, `read_bytes`, `write_bytes`, and
+  `grow`. Exported tables expose their `cells`/`size`; exported globals are
+  proxy objects whose `.value` reads/writes the global (immutable globals
+  reject writes).
+- `module.new_memory(initial, max)` and `module.new_table(initial, max)` are
+  helpers for constructing values to pass as imported memories/tables.
+- All internal state and helpers are `local` inside the chunk; nothing is
+  assigned to `_G`. No platform APIs (WASI, WoW APIs, `io`/`os`/`package`/
+  `debug`) are provided by generated code; user imports supply any host
+  behavior.
+- Trap errors are Lua errors with a clear message (e.g.
+  `wasm trap: out of bounds memory access`). The chunk ignores AddOn loader
+  varargs (`...`) and does not perform host I/O itself.
+- Calling `instantiate` multiple times produces independent instances; host
+  import functions receive raw Lua values in the Wasm representation
+  (i32 canonical signed numbers, i64 `{lo, hi}` tables, f32/f64 numbers).
+
+## Scope of WebAssembly support (initial)
+
+Target WebAssembly core 1.0 (MVP) features plus common toolchain extensions
+covered by tests:
+
+- sections: type, import, function, table, memory, global, export, start,
+  element, code, data, data count, custom;
+- value types i32, i64, f32, f64; all MVP numeric/control/memory/variable ops;
+- `call_indirect` with type checks and null/trap behavior;
+- multi-value function/block results;
+- sign-extension operators (`i32.extend8_s` ... `i64.extend32_s`);
+- non-trapping saturating float-to-int conversions (`0xFC 0`-`7`);
+- bulk memory operations: passive data segments, `memory.init`, `data.drop`,
+  `memory.copy`, `memory.fill` (`0xFC 8`-`11`);
+- wide arithmetic: `i64.add128`, `i64.sub128`, `i64.mul_wide_s`,
+  `i64.mul_wide_u` (`0xFC 19`-`22`);
+- one memory (multi-memory rejected cleanly), one table in the current MVP
+  shape;
+- reject with diagnostic: SIMD (`v128`), threads/atomics/shared memory, GC,
+  typed function references, exception handling, memory64, multiple memories,
+  table bulk/reference proposals, and unknown/unsupported sections/opcodes.

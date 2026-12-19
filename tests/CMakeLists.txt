@@ -1,0 +1,47 @@
+set(WOWCC_TEST_FIXTURES
+	add
+	ctrl
+	loops
+	fp
+	memtest
+	wide
+	bulk
+	bulkdrop
+	imp
+	tbl
+	gmisc
+	start
+	impglobal
+	multival
+	blockmv
+	memimp
+	tblimp
+)
+
+set(_compile_tests)
+
+foreach(fixture IN LISTS WOWCC_TEST_FIXTURES)
+	set(_out "${CMAKE_CURRENT_BINARY_DIR}/${fixture}.lua")
+	add_test(NAME wasm2lua_compile_${fixture}
+		COMMAND $<TARGET_FILE:wowcc> --wasm2lua --target=vanillalua-wow
+			"${CMAKE_CURRENT_SOURCE_DIR}/fixtures/${fixture}.wasm"
+			-o "${_out}" -O2)
+	list(APPEND _compile_tests wasm2lua_compile_${fixture})
+endforeach()
+
+add_test(NAME wasm2lua_reject_bad
+	COMMAND $<TARGET_FILE:wowcc> --wasm2lua --target=vanillalua-wow
+		"${CMAKE_CURRENT_SOURCE_DIR}/fixtures/bad.wasm"
+		-o "${CMAKE_CURRENT_BINARY_DIR}/bad.lua")
+set_tests_properties(wasm2lua_reject_bad PROPERTIES WILL_FAIL TRUE)
+
+find_program(WOWCC_LUA NAMES lua5.1 luajit lua)
+if(WOWCC_LUA)
+	add_test(NAME wasm2lua_runtime
+		COMMAND "${WOWCC_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/check.lua")
+	set_tests_properties(wasm2lua_runtime PROPERTIES
+		WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+		DEPENDS "${_compile_tests}")
+else()
+	message(STATUS "No Lua interpreter found; skipping wasm2lua runtime tests")
+endif()

@@ -2,6 +2,7 @@
 
 #include <fast_io.h>
 #include <fast_io_dsal/string.h>
+#include <fast_io_dsal/string_view.h>
 #include <fast_io_dsal/vector.h>
 
 namespace wowcc::wasm2lua

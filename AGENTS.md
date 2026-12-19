@@ -150,6 +150,18 @@ repository `.clang-format`.
 - Keep functions small and free; hoist non-template work out of templates,
   avoid lambdas passed into templates, and avoid near-duplicate code.
   (fast_io's `AGENTS.md` has the detailed rationale.)
+- Compare C strings with `::fast_io::cstring_view{::fast_io::mnp::os_c_str(s)}`
+  and its `==`/`starts_with` helpers instead of hand-written `str_eq`/prefix
+  loops:
+
+  ```cpp
+  ::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(arg)};
+  if (view == "--help" || view.starts_with("--target="))
+  {
+      ...
+  }
+  ```
+
 - Error messages are user-facing diagnostics on stderr; include source file
   and byte offset/line where available.
 - Print each diagnostic in a single `::fast_io::io::perrln(...)` call with all

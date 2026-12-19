@@ -13,42 +13,6 @@ namespace wowcc::wasm2lua
 namespace
 {
 
-bool str_eq(char const *a, char const *b) noexcept
-{
-	if (a == nullptr || b == nullptr)
-	{
-		return false;
-	}
-	while (*a != 0 && *b != 0)
-	{
-		if (*a != *b)
-		{
-			return false;
-		}
-		++a;
-		++b;
-	}
-	return *a == 0 && *b == 0;
-}
-
-bool starts_with(char const *s, char const *prefix) noexcept
-{
-	if (s == nullptr || prefix == nullptr)
-	{
-		return false;
-	}
-	while (*prefix != 0)
-	{
-		if (*s != *prefix)
-		{
-			return false;
-		}
-		++s;
-		++prefix;
-	}
-	return true;
-}
-
 void print_usage(char const *program) throws
 {
 	::fast_io::io::print(::fast_io::out(), "Usage: ", ::fast_io::mnp::os_c_str(program),
@@ -130,33 +94,34 @@ int tool_main(int argc, char **argv) throws
 		{
 			continue;
 		}
-		if (!end_options && str_eq(arg, "--"))
+		::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(arg)};
+		if (!end_options && view == "--")
 		{
 			end_options = true;
 			continue;
 		}
-		if (!end_options && (str_eq(arg, "--help") || str_eq(arg, "-h")))
+		if (!end_options && (view == "--help" || view == "-h"))
 		{
 			print_usage(program);
 			return 0;
 		}
-		if (!end_options && str_eq(arg, "--version"))
+		if (!end_options && view == "--version")
 		{
 			::fast_io::io::print(::fast_io::out(), "wowcc-wasm2lua ", WOWCC_VERSION, "\n");
 			return 0;
 		}
-		if (!end_options && str_eq(arg, "--check"))
+		if (!end_options && view == "--check")
 		{
 			check_only = true;
 			continue;
 		}
-		if (!end_options && starts_with(arg, "--target="))
+		if (!end_options && view.starts_with("--target="))
 		{
 			target.clear();
 			append_cstr(target, arg + 9);
 			continue;
 		}
-		if (!end_options && str_eq(arg, "--target"))
+		if (!end_options && view == "--target")
 		{
 			if (i + 1 >= argc)
 			{
@@ -168,7 +133,7 @@ int tool_main(int argc, char **argv) throws
 			append_cstr(target, argv[i]);
 			continue;
 		}
-		if (!end_options && (str_eq(arg, "-o") || str_eq(arg, "--output")))
+		if (!end_options && (view == "-o" || view == "--output"))
 		{
 			if (i + 1 >= argc)
 			{
@@ -181,14 +146,14 @@ int tool_main(int argc, char **argv) throws
 			have_output = true;
 			continue;
 		}
-		if (!end_options && starts_with(arg, "--output="))
+		if (!end_options && view.starts_with("--output="))
 		{
 			output_path.clear();
 			append_cstr(output_path, arg + 9);
 			have_output = true;
 			continue;
 		}
-		if (!end_options && starts_with(arg, "-o") && arg[2] != 0)
+		if (!end_options && view.starts_with("-o") && arg[2] != 0)
 		{
 			output_path.clear();
 			append_cstr(output_path, arg + 2);
@@ -215,7 +180,7 @@ int tool_main(int argc, char **argv) throws
 		append_cstr(input_path, arg);
 		have_input = true;
 	}
-	if (str_eq(target.data(), "vanillalua-wow") == false)
+	if (::fast_io::cstring_view{::fast_io::mnp::os_c_str(target.c_str())} != "vanillalua-wow")
 	{
 		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unsupported target '",
 							::fast_io::mnp::os_c_str(target.data()), "' (expected vanillalua-wow)\n");

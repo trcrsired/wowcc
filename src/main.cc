@@ -2,42 +2,11 @@
 
 #include <fast_io.h>
 #include <fast_io_dsal/array.h>
+#include <fast_io_dsal/string_view.h>
 #include "wowcc/wasm2lua/tool.h"
 
 namespace
 {
-
-bool str_eq(char const *a, char const *b) noexcept
-{
-	if (a == nullptr || b == nullptr)
-	{
-		return false;
-	}
-	while (*a != 0 && *b != 0)
-	{
-		if (*a != *b)
-		{
-			return false;
-		}
-		++a;
-		++b;
-	}
-	return *a == 0 && *b == 0;
-}
-
-::std::size_t cstr_len(char const *s) noexcept
-{
-	::std::size_t n{};
-	if (s == nullptr)
-	{
-		return 0;
-	}
-	while (s[n] != 0)
-	{
-		++n;
-	}
-	return n;
-}
 
 char const *base_name(char const *path) noexcept
 {
@@ -58,7 +27,8 @@ char const *base_name(char const *path) noexcept
 
 bool is_tool_name(char const *name) noexcept
 {
-	static constexpr ::fast_io::array<char const *, 20> tools{
+	::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(name)};
+	static constexpr ::fast_io::array<::fast_io::cstring_view, 20> tools{
 		"cc",
 		"c++",
 		"wasm2lua",
@@ -80,9 +50,9 @@ bool is_tool_name(char const *name) noexcept
 		"ld",
 		"stubify",
 	};
-	for (char const *t : tools)
+	for (::fast_io::cstring_view const &t : tools)
 	{
-		if (str_eq(t, name))
+		if (view == t)
 		{
 			return true;
 		}
@@ -96,11 +66,12 @@ int run_tool(char const *tool, int argc, char **argv) throws
 	{
 		return 1;
 	}
-	if (str_eq(tool, "wasm2lua"))
+	::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(tool)};
+	if (view == "wasm2lua")
 	{
 		return ::wowcc::wasm2lua::tool_main(argc, argv);
 	}
-	if (str_eq(tool, "help"))
+	if (view == "help")
 	{
 		::fast_io::io::print(::fast_io::out(),
 							 "wowcc multicall compiler driver\n"
@@ -125,11 +96,12 @@ try
 		return 1;
 	}
 	char const *base{base_name(argv[0])};
-	::std::size_t blen{cstr_len(base)};
+	::std::size_t blen{::fast_io::cstr_len(base)};
 	if (blen > 4)
 	{
 		char const *ext{base + blen - 4};
-		if (str_eq(ext, ".exe") || str_eq(ext, ".EXE"))
+		::fast_io::cstring_view const ext_view{::fast_io::mnp::os_c_str(ext)};
+		if (ext_view == ".exe" || ext_view == ".EXE")
 		{
 			blen -= 4;
 		}
@@ -150,7 +122,8 @@ try
 			tool_buf[i] = base[6 + i];
 		}
 		char const *tool{tool_buf.data()};
-		if (str_eq(tool, "wasm2lua"))
+		::fast_io::cstring_view const tool_view{::fast_io::mnp::os_c_str(tool)};
+		if (tool_view == "wasm2lua")
 		{
 			return ::wowcc::wasm2lua::tool_main(argc, argv);
 		}
@@ -166,7 +139,8 @@ try
 	{
 		return run_tool("help", argc, argv);
 	}
-	if (str_eq(argv[1], "--help") || str_eq(argv[1], "-h"))
+	::fast_io::cstring_view const arg1{::fast_io::mnp::os_c_str(argv[1])};
+	if (arg1 == "--help" || arg1 == "-h")
 	{
 		if (argc >= 3 && argv[2] != nullptr && is_tool_name(argv[2]))
 		{
@@ -174,7 +148,7 @@ try
 		}
 		return run_tool("help", argc, argv);
 	}
-	if (str_eq(argv[1], "--version"))
+	if (arg1 == "--version")
 	{
 		::fast_io::io::print(::fast_io::out(), "wowcc 0.1.0\n");
 		return 0;

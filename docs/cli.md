@@ -82,6 +82,8 @@ Options (initial set; extend deliberately):
   when omitted; other targets are rejected with a diagnostic until implemented.
 - `-o <file>` — write Lua to `<file>`. `-o -` writes to stdout; if omitted,
   output goes to stdout.
+- `-s`, `--strip` — minify generated Lua and omit unused runtime helpers and
+  `W` method aliases.
 - `-O0`, `-O1`, `-O2`, `-O3`, `-O...` — accepted and currently ignored.
 - `--check` — parse and validate only, no output.
 - `--help`, `--version`.

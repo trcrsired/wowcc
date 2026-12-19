@@ -155,6 +155,10 @@ repository `.clang-format`.
   `::fast_io::io::print`/`perr` to `::fast_io::ostring_ref_fast_io`,
   `::fast_io::concat_fast_io` for whole constructed strings, and fast_io's
   reserve/print machinery instead of hand-written append/format helpers.
+- Use range-based `for` loops when the index itself is not needed; keep an
+  index loop only when the index is used for indexing or neighbor access.
+- Prefer `::fast_io::algorithms` (`copy`, `fill`, `find`, `equal`, etc.) over
+  hand-written element loops when an algorithm expresses the operation.
 - All qualified names must be fully qualified with a leading `::` (for
   example `::fast_io::vector`, `::std::size_t`, `::fast_io::io::perrln`).
 - Use `::fast_io::vector` (not `::std::vector`) for dynamic arrays.

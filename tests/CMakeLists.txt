@@ -19,6 +19,8 @@ set(WOWCC_TEST_FIXTURES
 )
 
 set(_compile_tests)
+set(_strip_compile_tests)
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/strip")
 
 foreach(fixture IN LISTS WOWCC_TEST_FIXTURES)
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}/${fixture}.lua")
@@ -27,6 +29,12 @@ foreach(fixture IN LISTS WOWCC_TEST_FIXTURES)
 			"${CMAKE_CURRENT_SOURCE_DIR}/fixtures/${fixture}.wasm"
 			-o "${_out}" -O2)
 	list(APPEND _compile_tests wasm2lua_compile_${fixture})
+	set(_strip_out "${CMAKE_CURRENT_BINARY_DIR}/strip/${fixture}.lua")
+	add_test(NAME wasm2lua_compile_strip_${fixture}
+		COMMAND $<TARGET_FILE:wowcc> --wasm2lua --target=vanillalua-wow
+			-s "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/${fixture}.wasm"
+			-o "${_strip_out}" -O2)
+	list(APPEND _strip_compile_tests wasm2lua_compile_strip_${fixture})
 endforeach()
 
 add_test(NAME wasm2lua_reject_bad
@@ -42,6 +50,12 @@ if(WOWCC_LUA)
 	set_tests_properties(wasm2lua_runtime PROPERTIES
 		WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 		DEPENDS "${_compile_tests}")
+	add_test(NAME wasm2lua_runtime_strip
+		COMMAND "${WOWCC_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/check.lua")
+	set_tests_properties(wasm2lua_runtime_strip PROPERTIES
+		WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+		ENVIRONMENT "WOWCC_LUA_PREFIX=strip/"
+		DEPENDS "${_strip_compile_tests}")
 else()
 	message(STATUS "No Lua interpreter found; skipping wasm2lua runtime tests")
 endif()

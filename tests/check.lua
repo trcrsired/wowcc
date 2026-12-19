@@ -25,8 +25,9 @@ local function i64_signed(t)
 	return hi * M + lo
 end
 
+local prefix = os.getenv("WOWCC_LUA_PREFIX") or ""
 local function load(name)
-	return assert(dofile(name), "failed to load " .. name)
+	return assert(dofile(prefix .. name), "failed to load " .. prefix .. name)
 end
 
 -- Simple arithmetic.

@@ -60,6 +60,11 @@ endif()
 # Build fast_io as a module first; all project translation units consume the
 # resulting BMI via `import fast_io;`.
 set(WOWCC_FAST_IO_BMI "${CMAKE_CURRENT_BINARY_DIR}/fast_io.pcm")
+file(GLOB_RECURSE WOWCC_FAST_IO_MODULE_DEPENDS CONFIGURE_DEPENDS
+	"${WOWCC_FAST_IO_ROOT}/include/*.h"
+	"${WOWCC_FAST_IO_ROOT}/share/fast_io/*.cppm"
+	"${WOWCC_FAST_IO_ROOT}/share/fast_io/fast_io_inc/*.inc")
+list(APPEND WOWCC_FAST_IO_MODULE_DEPENDS "${WOWCC_FAST_IO_MODULE}")
 separate_arguments(_wowcc_cxx_flags NATIVE_COMMAND "${CMAKE_CXX_FLAGS}")
 add_custom_command(
 	OUTPUT "${WOWCC_FAST_IO_BMI}"
@@ -68,7 +73,7 @@ add_custom_command(
 		"-I${WOWCC_FAST_IO_INCLUDE_DIR}"
 		--precompile -x c++-module "${WOWCC_FAST_IO_MODULE}"
 		-o "${WOWCC_FAST_IO_BMI}"
-	DEPENDS "${WOWCC_FAST_IO_MODULE}"
+	DEPENDS ${WOWCC_FAST_IO_MODULE_DEPENDS}
 	COMMENT "Precompiling fast_io module"
 	VERBATIM
 )

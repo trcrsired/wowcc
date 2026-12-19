@@ -57,6 +57,7 @@ int tool_main(::fast_io::cstring_view program,
 	bool have_input{};
 	bool have_output{};
 	bool check_only{};
+	bool strip{};
 	bool end_options{};
 	str target;
 	target.assign("vanillalua-wow");
@@ -124,6 +125,11 @@ int tool_main(::fast_io::cstring_view program,
 			have_output = true;
 			continue;
 		}
+		if (!end_options && (arg == "-s" || arg == "--strip"))
+		{
+			strip = true;
+			continue;
+		}
 		if (!end_options && arg.starts_with("-O"))
 		{
 			// Optimization levels are accepted but currently ignored.
@@ -173,6 +179,7 @@ int tool_main(::fast_io::cstring_view program,
 		}
 		emit_options opts{};
 		opts.target = target;
+		opts.strip = strip;
 		str lua{emit_lua(mod, input_path, opts)};
 		write_all_text(output_path, lua);
 		return 0;

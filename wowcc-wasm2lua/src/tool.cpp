@@ -90,7 +90,7 @@ int tool_main(::fast_io::cstring_view program,
 		}
 		if (!end_options && arg == "--version")
 		{
-			::fast_io::io::print(::fast_io::out(), "wowcc-wasm2lua ", WOWCC_VERSION, "\n");
+			::fast_io::io::print(::fast_io::out(), "wowcc-wasm2lua " WOWCC_VERSION "\n");
 			return 0;
 		}
 		if (!end_options && arg == "--check")
@@ -145,7 +145,7 @@ int tool_main(::fast_io::cstring_view program,
 		}
 		if (!end_options && arg.starts_with("-"))
 		{
-			::fast_io::io::perr(program, ": error: unknown option ", arg, "\n");
+			::fast_io::io::perrln(program, ": error: unknown option ", arg);
 			return 2;
 		}
 		if (have_input)

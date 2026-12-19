@@ -193,8 +193,9 @@ repository `.clang-format`.
 
 - If the last argument is a string literal, end that literal with `\n` and
   use `::fast_io::io::print`/`::fast_io::io::perr` instead of
-  `println`/`perrln`. Keep `println`/`perrln` only when the last argument is
-  not a string literal (for example `perrln(e)`):
+  `println`/`perrln`. Keep `println`/`perrln` when the last argument is not a
+  string literal (for example `perrln(e)` or `perrln(program, ": error: bad option ", arg)`);
+  do not add a separate `"\n"` argument after a non-literal argument:
 
   ```cpp
   // BAD

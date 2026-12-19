@@ -2450,10 +2450,10 @@ private:
 			gen_unop(valtype::i32, valtype::i32, "popcnt32", off);
 			return;
 		case 0x6A:
-			gen_binop(valtype::i32, valtype::i32, "iadd", off);
+			gen_i32_addsub(false, off);
 			return;
 		case 0x6B:
-			gen_binop(valtype::i32, valtype::i32, "isub", off);
+			gen_i32_addsub(true, off);
 			return;
 		case 0x6C:
 			gen_binop(valtype::i32, valtype::i32, "imul", off);

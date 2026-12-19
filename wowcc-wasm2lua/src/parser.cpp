@@ -9,7 +9,7 @@ namespace
 class byte_reader
 {
 public:
-	byte_reader(::fast_io::span<u8 const> data, sz base_offset) noexcept
+	byte_reader(::fast_io::span<char const> data, sz base_offset) noexcept
 		: data_(data), base_offset_(base_offset)
 	{
 	}
@@ -40,10 +40,10 @@ public:
 		{
 			bad("unexpected end of input");
 		}
-		return data_[pos_++];
+		return static_cast<u8>(data_[pos_++]);
 	}
 
-	::fast_io::span<u8 const> read_bytes(sz n) throws
+	::fast_io::span<char const> read_bytes(sz n) throws
 	{
 		if (n > remaining())
 		{
@@ -66,8 +66,9 @@ public:
 	u32 read_fixed_u32() throws
 	{
 		auto p{read_bytes(4)};
-		return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) |
-			   (static_cast<u32>(p[3]) << 24);
+		return static_cast<u32>(static_cast<u8>(p[0])) | (static_cast<u32>(static_cast<u8>(p[1])) << 8) |
+			   (static_cast<u32>(static_cast<u8>(p[2])) << 16) |
+			   (static_cast<u32>(static_cast<u8>(p[3])) << 24);
 	}
 
 	u64 read_fixed_u64() throws
@@ -236,7 +237,7 @@ public:
 	}
 
 private:
-	::fast_io::span<u8 const> data_;
+	::fast_io::span<char const> data_;
 	sz pos_{};
 	sz base_offset_;
 };
@@ -280,7 +281,7 @@ vec<u8> read_name(byte_reader &r) throws
 	out.reserve(static_cast<sz>(len));
 	for (u32 i{}; i != len; ++i)
 	{
-		out.push_back(p[i]);
+		out.push_back(static_cast<u8>(p[i]));
 	}
 	return out;
 }
@@ -838,7 +839,7 @@ void parse_data_section(byte_reader &r, wasm_module &mod) throws
 		seg.bytes.reserve(static_cast<sz>(len));
 		for (u32 j{}; j != len; ++j)
 		{
-			seg.bytes.push_back(p[j]);
+			seg.bytes.push_back(static_cast<u8>(p[j]));
 		}
 		mod.data.push_back(seg);
 	}
@@ -846,9 +847,8 @@ void parse_data_section(byte_reader &r, wasm_module &mod) throws
 
 } // namespace
 
-wasm_module parse_wasm(vec<u8> const &bytes, str const &filename) throws
+wasm_module parse_wasm(::fast_io::span<char const> data, str const &filename) throws
 {
-	::fast_io::span<u8 const> data{::fast_io::freestanding::from_range, bytes};
 	sz const size{data.size()};
 	g_diag.file = filename;
 	g_diag.active = false;
@@ -860,7 +860,8 @@ wasm_module parse_wasm(vec<u8> const &bytes, str const &filename) throws
 	}
 	byte_reader r{data, 0};
 	auto magic{r.read_bytes(4)};
-	if (magic[0] != 0x00 || magic[1] != 0x61 || magic[2] != 0x73 || magic[3] != 0x6D)
+	if (static_cast<u8>(magic[0]) != 0x00 || static_cast<u8>(magic[1]) != 0x61 ||
+		static_cast<u8>(magic[2]) != 0x73 || static_cast<u8>(magic[3]) != 0x6D)
 	{
 		fail_msg("invalid WebAssembly magic", 0);
 	}

@@ -24,17 +24,9 @@ void print_usage(::fast_io::cstring_view program) throws
 						 "  --help, --version\n");
 }
 
-vec<u8> read_all_file(str const &path) throws
+::fast_io::native_file_loader read_all_file(str const &path) throws
 {
-	::fast_io::native_file_loader loader(::fast_io::mnp::os_c_str(path.c_str()));
-	sz const n{loader.size()};
-	vec<u8> out;
-	out.resize(n);
-	for (sz i{}; i != n; ++i)
-	{
-		out[i] = static_cast<u8>(loader[i]);
-	}
-	return out;
+	return ::fast_io::native_file_loader(::fast_io::mnp::os_c_str(path.c_str()));
 }
 
 void write_all_text(str const &path, str const &content) throws
@@ -178,8 +170,9 @@ int tool_main(::fast_io::cstring_view program,
 	{
 		g_diag.file = input_path;
 		g_diag.active = false;
-		vec<u8> bytes{read_all_file(input_path)};
-		wasm_module mod{parse_wasm(bytes, input_path)};
+		::fast_io::native_file_loader bytes{read_all_file(input_path)};
+		wasm_module mod{parse_wasm(::fast_io::span<char const>{::fast_io::freestanding::from_range, bytes},
+								   input_path)};
 		if (check_only)
 		{
 			return 0;

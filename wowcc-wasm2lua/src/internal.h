@@ -233,7 +233,7 @@ struct wasm_module
 	u32 data_count{};
 };
 
-wasm_module parse_wasm(vec<u8> const &bytes, str const &filename) throws;
+wasm_module parse_wasm(::fast_io::span<char const> bytes, str const &filename) throws;
 void validate_module(wasm_module const &mod, str const &filename) throws;
 
 struct emit_options

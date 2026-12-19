@@ -30,6 +30,11 @@ driver is planned.
   fast_io allocators, `fast_io::io::print`/`perrln`, and fast_io file/process
   APIs. If a hosted facility is needed, route it through fast_io so fast_io
   owns the platform mess.
+- fast_io is consumed as a module (`import fast_io;`). CMake precompiles the
+  fast_io module BMI first and passes `-fmodule-file=fast_io=...`; do not
+  include fast_io headers directly in project sources. If a feature is not
+  exported by the module, fix the export in fast_io's
+  `share/fast_io/fast_io_inc/` instead of working around it with includes.
 - Do not add third-party libraries, vendored code, submodules, or generated
   code from `referenced/`. The trees under `/home/cqwrteur/libraries/wowcc/`
   `referenced/wasm2lua` (MIT) and `referenced/uwvm2` (Apache-2.0) are read-only

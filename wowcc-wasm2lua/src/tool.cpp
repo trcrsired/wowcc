@@ -1,5 +1,4 @@
 #include "internal.h"
-#include <fast_io_device.h>
 #include "wowcc/wasm2lua/tool.h"
 
 #if !defined(WOWCC_VERSION)

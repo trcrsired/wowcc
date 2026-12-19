@@ -1,10 +1,9 @@
 #pragma once
 
-#include <fast_io.h>
-#include <fast_io_dsal/string.h>
-#include <fast_io_dsal/span.h>
-#include <fast_io_dsal/string_view.h>
-#include <fast_io_dsal/vector.h>
+#include <cstddef>
+#include <cstdint>
+
+import fast_io;
 
 namespace wowcc::wasm2lua
 {

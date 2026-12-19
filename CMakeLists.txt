@@ -3,14 +3,41 @@ cmake_minimum_required(VERSION 3.25)
 project(wowcc VERSION 0.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
+include(CheckCXXCompilerFlag)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(WOWCC_ENABLE_HERBCEPTIONS "Build with Herbceptions (-fherbceptions)" ON)
+check_cxx_compiler_flag("-fherbceptions" WOWCC_COMPILER_HAS_HERBCEPTIONS)
+if(NOT WOWCC_COMPILER_HAS_HERBCEPTIONS)
+	message(FATAL_ERROR
+		"wowcc requires a compiler with Herbceptions support (-fherbceptions); "
+		"refusing to build with ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}.")
+endif()
+
 option(WOWCC_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 option(WOWCC_BUILD_TESTS "Build tests" ON)
+
+# Default release-style build: optimize, use ThinLTO, strip the final binary,
+# and ban legacy C++ runtime metadata/unwinding as in GCC/LLVM builds.
+set(WOWCC_RELEASE_COMPILE_FLAGS
+	-O3
+	-flto=thin
+	-fherbceptions
+	-fno-exceptions
+	-fno-rtti
+	-fno-unwind-tables
+	-fno-asynchronous-unwind-tables
+	-fno-ident
+)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+	add_compile_options(${WOWCC_RELEASE_COMPILE_FLAGS})
+	add_link_options(
+		-flto=thin
+		-s
+	)
+endif()
 
 # fast_io is the only external dependency. Default to the documented checkout
 # path; allow an explicit override for other machines/toolchains.
@@ -21,6 +48,31 @@ if(NOT EXISTS "${WOWCC_FAST_IO_INCLUDE_DIR}/fast_io.h")
 		"fast_io not found at '${WOWCC_FAST_IO_INCLUDE_DIR}'. "
 		"Set -DWOWCC_FAST_IO_INCLUDE_DIR=/path/to/fast_io/include.")
 endif()
+
+get_filename_component(WOWCC_FAST_IO_ROOT "${WOWCC_FAST_IO_INCLUDE_DIR}" DIRECTORY)
+set(WOWCC_FAST_IO_MODULE "${WOWCC_FAST_IO_ROOT}/share/fast_io/fast_io.cppm"
+	CACHE FILEPATH "fast_io module interface unit")
+if(NOT EXISTS "${WOWCC_FAST_IO_MODULE}")
+	message(FATAL_ERROR
+		"fast_io module source not found at '${WOWCC_FAST_IO_MODULE}'.")
+endif()
+
+# Build fast_io as a module first; all project translation units consume the
+# resulting BMI via `import fast_io;`.
+set(WOWCC_FAST_IO_BMI "${CMAKE_CURRENT_BINARY_DIR}/fast_io.pcm")
+separate_arguments(_wowcc_cxx_flags NATIVE_COMMAND "${CMAKE_CXX_FLAGS}")
+add_custom_command(
+	OUTPUT "${WOWCC_FAST_IO_BMI}"
+	COMMAND "${CMAKE_CXX_COMPILER}" ${_wowcc_cxx_flags}
+		${WOWCC_RELEASE_COMPILE_FLAGS}
+		"-I${WOWCC_FAST_IO_INCLUDE_DIR}"
+		--precompile -x c++-module "${WOWCC_FAST_IO_MODULE}"
+		-o "${WOWCC_FAST_IO_BMI}"
+	DEPENDS "${WOWCC_FAST_IO_MODULE}"
+	COMMENT "Precompiling fast_io module"
+	VERBATIM
+)
+add_custom_target(fast_io_module DEPENDS "${WOWCC_FAST_IO_BMI}")
 
 # Tool names exposed as wowcc-<tool> symlinks, matching the dispatch table in
 # src/main.cc. Keep this list in sync with docs/cli.md.
@@ -61,9 +113,8 @@ target_link_libraries(wowcc PRIVATE
 target_include_directories(wowcc PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
-target_include_directories(wowcc SYSTEM PRIVATE
-	"${WOWCC_FAST_IO_INCLUDE_DIR}"
-)
+add_dependencies(wowcc fast_io_module)
+target_compile_options(wowcc PRIVATE "-fmodule-file=fast_io=${WOWCC_FAST_IO_BMI}")
 
 target_compile_definitions(wowcc PRIVATE
 	WOWCC_VERSION="${PROJECT_VERSION}"
@@ -79,20 +130,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 		-Wuninitialized
 		-Wshadow
 		-Wconversion
-		-fno-exceptions
 	)
 	if(WOWCC_WARNINGS_AS_ERRORS)
 		target_compile_options(wowcc PRIVATE -Werror)
-	endif()
-endif()
-
-if(WOWCC_ENABLE_HERBCEPTIONS)
-	if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-		target_compile_options(wowcc PRIVATE -fherbceptions)
-	else()
-		message(FATAL_ERROR
-			"Herbceptions are required; use a compiler that supports "
-			"-fherbceptions or set WOWCC_ENABLE_HERBCEPTIONS=OFF explicitly.")
 	endif()
 endif()
 

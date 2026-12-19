@@ -12,8 +12,10 @@ exists, CMake is canonical.
   `$HOME/toolchains_build/llvm-project`; the helper config is
   `$HOME/herbcfgs/x86_64-linux-gnu-libcxx.cfg`.
 - fast_io at `$HOME/libraries/fast_io` (include directory
-  `$HOME/libraries/fast_io/include` by default). Override with
-  `-DWOWCC_FAST_IO_INCLUDE_DIR=...`.
+  `$HOME/libraries/fast_io/include` and module source
+  `$HOME/libraries/fast_io/share/fast_io/fast_io.cppm` by default). Override
+  with `-DWOWCC_FAST_IO_INCLUDE_DIR=...` and optionally
+  `-DWOWCC_FAST_IO_MODULE=...`.
 
 Reference material (not build dependencies):
 
@@ -34,13 +36,16 @@ cmake --build build
 Notes:
 
 - `--config=...` points Clang at the libc++/libunwind/sysroot setup for this
-  machine. If your config does not include `-fherbceptions`, CMakeLists adds
-  `-fherbceptions` itself when using Clang (see `WOWCC_ENABLE_HERBCEPTIONS`).
-- The fast_io include path configured by `WOWCC_FAST_IO_INCLUDE_DIR` is added
-  as a target include directory. If the Clang `--config` file also injects a
-  different fast_io path, prefer overriding the config or verify the include
-  order with `clang++ -E -v`; the build should always use
-  `$HOME/libraries/fast_io/include`.
+  machine. CMake verifies `-fherbceptions` support and refuses to configure
+  with a compiler that lacks Herbceptions; there is no unsupported fallback.
+- fast_io is built as a module before any project source is compiled: CMake
+  precompiles `fast_io.cppm` into `${CMAKE_BINARY_DIR}/fast_io.pcm`, and every
+  project translation unit uses `import fast_io;` with
+  `-fmodule-file=fast_io=...`. The fast_io include directory is passed only
+  when building the module; project targets do not include fast_io headers
+  directly. If a needed fast_io feature is missing from the module, fix its
+  export in fast_io's `share/fast_io/fast_io_inc/` rather than falling back to
+  header includes.
 - The compiler binary itself is a host tool, but its source code follows the
   project freestanding discipline: only freestanding standard headers and
   fast_io. It is built with `-fno-exceptions -fherbceptions`: legacy C++
@@ -49,6 +54,10 @@ Notes:
   domains (`::std::errc`, `::std::parse_errc`, `::std::win32_errc`, ...).
   Diagnostics with messages/locations are heap-allocated by the tool and
   reported at the top-level handler.
+- The CMake build always passes the release-style flags
+  `-O3 -flto=thin -s -fno-exceptions -fno-rtti -fno-unwind-tables
+  -fno-asynchronous-unwind-tables -fno-ident` (with `-s` and `-flto=thin` also
+  on the link line) when using Clang or GCC.
 
 ## Run tests
 
@@ -78,7 +87,7 @@ Windows with `.exe` names) instead.
 ```sh
 clang++ --config=$HOME/herbcfgs/x86_64-linux-gnu-libcxx.cfg \
     -fherbceptions -std=c++2c -fsyntax-only \
-    -I"$HOME/libraries/fast_io/include" -Iinclude \
+    -fmodule-file=fast_io=build/fast_io.pcm -Iinclude \
     -Wall -Wextra -Wpedantic -Wmisleading-indentation -Wunused \
     -Wuninitialized -Wshadow -Wconversion your_file.cc
 ```

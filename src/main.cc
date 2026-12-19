@@ -1,9 +1,10 @@
 // wowcc multicall driver.
 
-#include <fast_io.h>
-#include <fast_io_dsal/array.h>
-#include <fast_io_dsal/string_view.h>
-#include <fast_io_dsal/vector.h>
+#include <cstddef>
+#include <cstdint>
+
+import fast_io;
+
 #include "wowcc/wasm2lua/tool.h"
 
 namespace

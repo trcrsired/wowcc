@@ -201,3 +201,31 @@ runtime unless a feature requires it.
 - Avoid WASI/WebIDL/minification scope creep in the first milestone; WASI
   shims or host bindings can be added later as optional generated or
   host-side helpers.
+
+## Memory tagging
+
+`-fsanitize=memtag` enables the experimental WebAssembly memory-tagging
+instructions (`0xFC 20`-`2F`, `0xFC 33`, `0xFC 36`-`38`) and tag checks on
+memory loads/stores. The target uses 4-bit tags in bits 28-31 of wasm32
+pointers (`tag.mask = 0x0FFFFFFF`, `tagbits = 4`, `startbit = 28`), one shadow
+byte per 16-byte granule, and a non-zero tag for granule zero (null page).
+
+Because the generated Lua runs in a sandbox without a native RNG, tagged
+modules require a host import:
+
+```lua
+local inst = module.instantiate({
+    wowcc = {
+        memtag_random = function() return 1 end, -- any integer; masked to 4 bits
+    },
+})
+```
+
+The runtime reads the `memtag.globals` custom section emitted by wasm-ld and
+assigns each listed global range a nonzero tag at instantiation.
+
+Without `-fsanitize=memtag`, the `memtag.*` opcodes are decoded and treated as
+WAVM-style no-ops: tag queries return disabled values, pointer operations pass
+through, stores do nothing, and zeroing variants still clear their aligned
+memory range. This lets tagged modules run without tag checks when the host does
+not supply `wowcc.memtag_random`.

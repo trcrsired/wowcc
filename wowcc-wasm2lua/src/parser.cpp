@@ -467,9 +467,16 @@ instr read_instr(byte_reader &r) throws
 		if (op == 0xFC)
 		{
 			u32 const sub{r.read_u32()};
-			if (sub <= 11u || (sub >= 19u && sub <= 22u))
+			bool const is_memtag{(sub >= 32u && sub <= 47u) ||
+								 sub == 51u || (sub >= 54u && sub <= 56u)};
+			if (sub <= 11u || (sub >= 19u && sub <= 22u) || is_memtag)
 			{
 				ins.op = static_cast<u16>(0xFC00u + sub);
+				if (is_memtag)
+				{
+					ins.a = r.read_u32();
+					break;
+				}
 				switch (sub)
 				{
 				case 8: // memory.init dataidx memidx
@@ -800,6 +807,56 @@ void parse_code_section(byte_reader &r, wasm_module &mod) throws
 	}
 }
 
+bool name_equals(::fast_io::span<char const> name, ::fast_io::string_view expected) noexcept
+{
+	if (name.size() != expected.size())
+	{
+		return false;
+	}
+	for (sz i{}, n{name.size()}; i != n; ++i)
+	{
+		if (name[i] != expected[i])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void parse_custom_section(byte_reader &r, wasm_module &mod) throws
+{
+	sz const name_off{r.absolute()};
+	u32 const name_len{r.read_u32()};
+	if (name_len > r.remaining())
+	{
+		fail_msg("custom section name exceeds section size", name_off);
+	}
+	auto const name{r.read_bytes(static_cast<sz>(name_len))};
+	if (name_equals(name, "memtag.globals"))
+	{
+		sz const payload_off{r.absolute()};
+		u32 const version{r.read_u32()};
+		if (version != 1)
+		{
+			fail_msg("unsupported memtag.globals version", payload_off);
+		}
+		u32 const count{r.read_u32()};
+		if (count > r.remaining())
+		{
+			fail_msg("memtag.globals count exceeds section size", r.absolute());
+		}
+		mod.memtag_globals.reserve(mod.memtag_globals.size() + static_cast<sz>(count));
+		for (u32 i{}, n{count}; i != n; ++i)
+		{
+			memtag_global_range range{};
+			range.address = r.read_u32();
+			range.size = r.read_u32();
+			mod.memtag_globals.push_back(range);
+		}
+	}
+	r.skip(r.remaining());
+}
+
 void parse_data_section(byte_reader &r, wasm_module &mod) throws
 {
 	u32 const count{r.read_u32()};
@@ -898,7 +955,7 @@ wasm_module parse_wasm(::fast_io::span<char const> data, str const &filename) th
 		switch (id)
 		{
 		case 0:
-			sec.skip(sec.remaining()); // custom section
+			parse_custom_section(sec, mod);
 			break;
 		case 1:
 			parse_type_section(sec, mod);

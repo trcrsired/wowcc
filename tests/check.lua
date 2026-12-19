@@ -215,4 +215,13 @@ do
 	assert_eq("import memory host", mem.read32(65548), 99)
 end
 
+-- Memory tagging opcodes without -fsanitize=memtag behave as no-ops.
+do
+	local m = load("memtag_ops.lua")
+	local e = m.instantiate({}).exports
+	assert_eq("memtag disabled status", e.test_status(), 0)
+	assert_eq("memtag disabled tagbits", e.test_tagbits(), 0)
+	assert_eq("memtag disabled load", e.test_load(0x12345), 0x12345)
+end
+
 print("wowcc wasm2lua runtime checks passed")

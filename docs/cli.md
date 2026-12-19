@@ -84,6 +84,11 @@ Options (initial set; extend deliberately):
   output goes to stdout.
 - `-s`, `--strip` — minify generated Lua and omit unused runtime helpers and
   `W` method aliases.
+- `-fsanitize=memtag` — enable experimental WebAssembly memory tagging
+  (4-bit tags in wasm32 pointer bits 28–31, 16-byte shadow granules). Requires
+  host import `wowcc.memtag_random` returning a random integer for each tag.
+  Without this flag, `memtag.*` opcodes decode and behave as no-ops (zeroing
+  variants still zero memory), matching WAVM without memtag enabled.
 - `-O0`, `-O1`, `-O2`, `-O3`, `-O...` — accepted and currently ignored.
 - `--check` — parse and validate only, no output.
 - `--help`, `--version`.

@@ -55,11 +55,13 @@ void append_reg(str &out, u32 id)
 class function_lowerer
 {
 public:
-	function_lowerer(wasm_module const &mod, u32 func_index, sz file_size, vec<u32> const &canon) throws
+	function_lowerer(wasm_module const &mod, u32 func_index, sz file_size, vec<u32> const &canon,
+					 bool memtag) throws
 		: mod_(mod),
 		  func_index_(func_index),
 		  file_size_(file_size),
-		  canon_(canon)
+		  canon_(canon),
+		  memtag_(memtag)
 	{
 		(void)file_size_;
 		if (func_index_ < mod_.imported_func_count)
@@ -1907,6 +1909,360 @@ private:
 		push_val(valtype::i32, d);
 	}
 
+	u32 pop_i32_reg(sz off) throws
+	{
+		stack_val v;
+		pop_expect(valtype::i32, off, v);
+		return v.reg;
+	}
+
+	void gen_memtag_call(::fast_io::string_view fn, vec<u32> const &args, bool has_result, bool with_mem,
+						 bool with_rng) throws
+	{
+		u32 const dst{has_result ? alloc_reg() : 0u};
+		str line;
+		::fast_io::ostring_ref_fast_io writer{__builtin_addressof(line)};
+		if (has_result)
+		{
+			append_reg(line, dst);
+			::fast_io::io::print(writer, " = ");
+		}
+		::fast_io::io::print(writer, "W_", fn, "(");
+		bool first{true};
+		if (with_mem)
+		{
+			::fast_io::io::print(writer, "__M");
+			first = false;
+		}
+		if (with_rng)
+		{
+			if (!first)
+			{
+				::fast_io::io::print(writer, ", ");
+			}
+			::fast_io::io::print(writer, "__memtag_random");
+			first = false;
+		}
+		for (u32 const reg : args)
+		{
+			if (!first)
+			{
+				::fast_io::io::print(writer, ", ");
+			}
+			first = false;
+			append_reg(line, reg);
+		}
+		::fast_io::io::print(writer, ")");
+		emit_line(line);
+		if (has_result)
+		{
+			push_val(valtype::i32, dst);
+		}
+	}
+
+	void gen_memtag_zero(u32 ptr_reg, u32 n_reg) throws
+	{
+		vec<u32> args;
+		args.push_back(ptr_reg);
+		args.push_back(n_reg);
+		gen_memtag_call("memtag_zero", args, false, true, false);
+	}
+
+	void handle_memtag(instr const &ins) throws
+	{
+		sz const off{ins.src_offset};
+		if (ins.a >= mod_.memories.size())
+		{
+			fail_msg("memtag memory index out of range", off);
+		}
+		switch (ins.op)
+		{
+		case 0xFC20: // memtag.status
+			gen_const_i32(memtag_ ? 1 : 0, off);
+			return;
+		case 0xFC21: // memtag.extract
+		{
+			u32 const p{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				gen_const_i32(0, off);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				gen_memtag_call("memtag_extract", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC22: // memtag.insert
+		{
+			u32 const tag{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				args.push_back(tag);
+				gen_memtag_call("memtag_insert", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC23: // memtag.tagbits
+			gen_const_i32(memtag_ ? 4 : 0, off);
+			return;
+		case 0xFC24: // memtag.startbit
+			gen_const_i32(memtag_ ? 28 : 32, off);
+			return;
+		case 0xFC25: // memtag.copy
+		{
+			u32 const src{pop_i32_reg(off)};
+			u32 const dst{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				push_val(valtype::i32, dst);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(dst);
+				args.push_back(src);
+				gen_memtag_call("memtag_copy", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC26: // memtag.sub
+		{
+			u32 const b{pop_i32_reg(off)};
+			u32 const a{pop_i32_reg(off)};
+			vec<u32> args;
+			args.push_back(a);
+			args.push_back(b);
+			if (memtag_)
+			{
+				gen_memtag_call("memtag_sub", args, true, false, false);
+			}
+			else
+			{
+				gen_memtag_call("isub", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC27: // memtag.load
+		{
+			u32 const p{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				gen_memtag_call("memtag_load", args, true, true, false);
+			}
+			return;
+		}
+		case 0xFC28: // memtag.untag
+		{
+			u32 const p{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				gen_memtag_call("memtag_untag", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC29: // memtag.untagstore
+		case 0xFC2A: // memtag.untagstorez
+		{
+			u32 const n{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			bool const zeroing{ins.op == 0xFC2A};
+			if (!memtag_)
+			{
+				if (zeroing)
+				{
+					gen_memtag_zero(p, n);
+				}
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				args.push_back(n);
+				if (zeroing)
+				{
+					gen_memtag_call("memtag_untagstorez", args, true, true, false);
+				}
+				else
+				{
+					gen_memtag_call("memtag_untagstore", args, true, true, false);
+				}
+			}
+			return;
+		}
+		case 0xFC2B: // memtag.store
+		case 0xFC2C: // memtag.storez
+		{
+			u32 const n{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			bool const zeroing{ins.op == 0xFC2C};
+			if (!memtag_)
+			{
+				if (zeroing)
+				{
+					gen_memtag_zero(p, n);
+				}
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				args.push_back(n);
+				if (zeroing)
+				{
+					gen_memtag_call("memtag_storez", args, false, true, false);
+				}
+				else
+				{
+					gen_memtag_call("memtag_store", args, false, true, false);
+				}
+			}
+			return;
+		}
+		case 0xFC2D: // memtag.random
+		{
+			u32 const p{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				gen_memtag_call("memtag_random", args, true, false, true);
+			}
+			return;
+		}
+		case 0xFC2E: // memtag.randomstore
+		case 0xFC2F: // memtag.randomstorez
+		{
+			u32 const n{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			bool const zeroing{ins.op == 0xFC2F};
+			if (!memtag_)
+			{
+				if (zeroing)
+				{
+					gen_memtag_zero(p, n);
+				}
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				args.push_back(n);
+				if (zeroing)
+				{
+					gen_memtag_call("memtag_randomstorez", args, true, true, true);
+				}
+				else
+				{
+					gen_memtag_call("memtag_randomstore", args, true, true, true);
+				}
+			}
+			return;
+		}
+		case 0xFC33: // memtag.add
+		{
+			u32 const tag_off{pop_i32_reg(off)};
+			u32 const addr_off{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			vec<u32> args;
+			args.push_back(p);
+			args.push_back(addr_off);
+			if (!memtag_)
+			{
+				gen_memtag_call("iadd", args, true, false, false);
+			}
+			else
+			{
+				args.push_back(tag_off);
+				gen_memtag_call("memtag_add", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC36: // memtag.hint
+		{
+			u32 const idx{pop_i32_reg(off)};
+			u32 const h{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			if (!memtag_)
+			{
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				args.push_back(h);
+				args.push_back(idx);
+				gen_memtag_call("memtag_hint", args, true, false, false);
+			}
+			return;
+		}
+		case 0xFC37: // memtag.hintstore
+		case 0xFC38: // memtag.hintstorez
+		{
+			u32 const idx{pop_i32_reg(off)};
+			u32 const h{pop_i32_reg(off)};
+			u32 const n{pop_i32_reg(off)};
+			u32 const p{pop_i32_reg(off)};
+			bool const zeroing{ins.op == 0xFC38};
+			if (!memtag_)
+			{
+				if (zeroing)
+				{
+					gen_memtag_zero(p, n);
+				}
+				push_val(valtype::i32, p);
+			}
+			else
+			{
+				vec<u32> args;
+				args.push_back(p);
+				args.push_back(n);
+				args.push_back(h);
+				args.push_back(idx);
+				if (zeroing)
+				{
+					gen_memtag_call("memtag_hintstorez", args, true, true, false);
+				}
+				else
+				{
+					gen_memtag_call("memtag_hintstore", args, true, true, false);
+				}
+			}
+			return;
+		}
+		default:
+			break;
+		}
+	}
+
 	void handle_numeric(instr const &ins) throws
 	{
 		sz const off{ins.src_offset};
@@ -2576,6 +2932,28 @@ private:
 			push_val(valtype::i64, dhi);
 			return;
 		}
+		case 0xFC20:
+		case 0xFC21:
+		case 0xFC22:
+		case 0xFC23:
+		case 0xFC24:
+		case 0xFC25:
+		case 0xFC26:
+		case 0xFC27:
+		case 0xFC28:
+		case 0xFC29:
+		case 0xFC2A:
+		case 0xFC2B:
+		case 0xFC2C:
+		case 0xFC2D:
+		case 0xFC2E:
+		case 0xFC2F:
+		case 0xFC33:
+		case 0xFC36:
+		case 0xFC37:
+		case 0xFC38:
+			handle_memtag(ins);
+			return;
 		default:
 			fail(::fast_io::concat_fast_io("unsupported instruction opcode 0x", static_cast<u32>(ins.op)), off);
 		}
@@ -2585,6 +2963,7 @@ private:
 	u32 func_index_;
 	sz file_size_;
 	vec<u32> const &canon_;
+	bool memtag_{};
 	func_body const *body_{};
 	functype ft_{};
 	vec<valtype> locals_;
@@ -3288,7 +3667,7 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 	vec<str> lowered_funcs(total_funcs);
 	for (u32 fi{imported}, n{total_funcs}; fi != n; ++fi)
 	{
-		function_lowerer lower{mod, fi, 0, canon};
+		function_lowerer lower{mod, fi, 0, canon, opts.memtag};
 		lower.run();
 		lowered_funcs[fi] = lower.render();
 	}
@@ -3308,6 +3687,13 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 	}
 	str body;
 	::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\tlocal W = __w2l\n", "\tlocal F = {}\n", "\tlocal __G = {}\n", "\tlocal __T = {}\n", "\tlocal __M = nil\n", "\tlocal E = {}\n", "\tlocal __FT = {}\n");
+	if (opts.memtag)
+	{
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)},
+							 "\tlocal __memtag_random = nil\n"
+							 "\tif __imports[\"wowcc\"] ~= nil then __memtag_random = __imports[\"wowcc\"][\"memtag_random\"] end\n"
+							 "\tif type(__memtag_random) ~= \"function\" then error(\"missing import wowcc.memtag_random\", 0) end\n");
+	}
 	if (has_data_ops)
 	{
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\tlocal __DATA = {}\n");
@@ -3372,6 +3758,12 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 				continue;
 			}
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\t__M = W_new_memory(", m.lim.min, ", ", m.lim.has_max ? m.lim.max : 65536u, ")\n");
+		}
+		if (opts.memtag && !mod.memories.is_empty())
+		{
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)},
+								 "\t__M.tagging = true\n"
+								 "\tif __M.tags == nil then __M.tags = {}; __M.tags[0] = 7 end\n");
 		}
 	}
 	{
@@ -3442,6 +3834,17 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\t\t__DATA[", static_cast<u32>(i), "] = nil\n");
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\tend\n");
+	}
+	if (opts.memtag && !mod.memtag_globals.is_empty())
+	{
+		for (memtag_global_range const &range : mod.memtag_globals)
+		{
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)},
+								 "\tdo\n\t\tlocal __tag = W_u32(__memtag_random()) % 16\n"
+								 "\t\tif __tag == 0 then __tag = 7 end\n"
+								 "\t\tW_memtag_store_range(__M, ",
+								 range.address, ", ", range.size, ", __tag)\n\tend\n");
+		}
 	}
 	// Exports.
 	for (sz i{}, n{mod.exports.size()}; i != n; ++i)

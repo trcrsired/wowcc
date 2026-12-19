@@ -988,11 +988,161 @@ local function __mem_write32(mem, addr, val)
   __mem_write8(mem, addr + 2, math.floor(val / 65536) % 256)
   __mem_write8(mem, addr + 3, math.floor(val / 16777216) % 256)
 end
+local function __memtag_tags(mem)
+  local tags = mem.tags
+  if tags == nil then
+    tags = {}
+    tags[0] = 7
+    mem.tags = tags
+  end
+  return tags
+end
+local function __memtag_check(mem, addr, n)
+  local p = __u32(addr)
+  local tag = math.floor(p / 268435456) % 16
+  local u = p % 268435456
+  local tags = __memtag_tags(mem)
+  local first = math.floor(u / 16)
+  local last = first
+  if n > 1 then last = math.floor((u + n - 1) / 16) end
+  for g = first, last do
+    if (tags[g] or 0) ~= tag then __trap("invalid memory tag access") end
+  end
+  return u
+end
+local function __memtag_store_range(mem, addr, n, tag)
+  local u = __u32(addr) % 268435456
+  local bytes = __u32(n)
+  bytes = bytes - (bytes % 16)
+  if bytes == 0 then return u end
+  local tags = __memtag_tags(mem)
+  local first = math.floor(u / 16)
+  local last = math.floor((u + bytes + 15) / 16) - 1
+  local value = __u32(tag) % 16
+  for g = first, last do tags[g] = value end
+  return u
+end
+local function __memtag_zero(mem, addr, n)
+  local u = __u32(addr) % 268435456
+  local bytes = __u32(n)
+  bytes = bytes - (bytes % 16)
+  for i = 0, bytes - 1 do __mem_write8(mem, u + i, 0) end
+  return u
+end
+local function __memtag_read8(mem, addr)
+  if not mem.tagging then return __mem_read8(mem, addr) end
+  return __mem_read8(mem, __memtag_check(mem, addr, 1))
+end
+local function __memtag_read16(mem, addr)
+  if not mem.tagging then return __mem_read16(mem, addr) end
+  return __mem_read16(mem, __memtag_check(mem, addr, 2))
+end
+local function __memtag_read32(mem, addr)
+  if not mem.tagging then return __mem_read32(mem, addr) end
+  return __mem_read32(mem, __memtag_check(mem, addr, 4))
+end
+local function __memtag_write8(mem, addr, val)
+  if not mem.tagging then
+    __mem_write8(mem, addr, val)
+    return
+  end
+  __mem_write8(mem, __memtag_check(mem, addr, 1), val)
+end
+local function __memtag_write16(mem, addr, val)
+  if not mem.tagging then
+    __mem_write16(mem, addr, val)
+    return
+  end
+  __mem_write16(mem, __memtag_check(mem, addr, 2), val)
+end
+local function __memtag_write32(mem, addr, val)
+  if not mem.tagging then
+    __mem_write32(mem, addr, val)
+    return
+  end
+  __mem_write32(mem, __memtag_check(mem, addr, 4), val)
+end
+local function __memtag_extract(p)
+  return __i32(math.floor(__u32(p) / 268435456) % 16)
+end
+local function __memtag_insert(p, tag)
+  return __i32((__u32(p) % 268435456) + ((__u32(tag) % 16) * 268435456))
+end
+local function __memtag_copy(dst, src)
+  return __i32((__u32(dst) % 268435456) +
+    ((math.floor(__u32(src) / 268435456) % 16) * 268435456))
+end
+local function __memtag_sub(a, b)
+  return __i32((__u32(a) % 268435456) - (__u32(b) % 268435456))
+end
+local function __memtag_untag(p)
+  return __i32(__u32(p) % 268435456)
+end
+local function __memtag_load(mem, p)
+  local u = __u32(p) % 268435456
+  local tags = __memtag_tags(mem)
+  local tag = (tags[math.floor(u / 16)] or 0) % 16
+  return __i32(u + tag * 268435456)
+end
+local function __memtag_untagstore(mem, p, n)
+  return __i32(__memtag_store_range(mem, p, n, 0))
+end
+local function __memtag_untagstorez(mem, p, n)
+  local u = __memtag_store_range(mem, p, n, 0)
+  __memtag_zero(mem, u, n)
+  return __i32(u)
+end
+local function __memtag_store(mem, p, n)
+  __memtag_store_range(mem, p, n, math.floor(__u32(p) / 268435456) % 16)
+end
+local function __memtag_storez(mem, p, n)
+  __memtag_store(mem, p, n)
+  __memtag_zero(mem, p, n)
+end
+local function __memtag_random(rng, p)
+  local tag = __u32(rng()) % 16
+  return __memtag_insert(p, tag)
+end
+local function __memtag_randomstore(mem, rng, p, n)
+  local tag = __u32(rng()) % 16
+  local u = __memtag_store_range(mem, p, n, tag)
+  return __i32(u + tag * 268435456)
+end
+local function __memtag_randomstorez(mem, rng, p, n)
+  local tag = __u32(rng()) % 16
+  local u = __memtag_store_range(mem, p, n, tag)
+  __memtag_zero(mem, u, n)
+  return __i32(u + tag * 268435456)
+end
+local function __memtag_add(p, off, toff)
+  local u = (__u32(p) % 268435456 + __u32(off)) % 268435456
+  local tag = (math.floor(__u32(p) / 268435456) + __u32(toff)) % 16
+  return __i32(u + tag * 268435456)
+end
+local function __memtag_hint_color(h, idx)
+  return (math.floor(__u32(h) / 268435456) + __u32(idx)) % 16
+end
+local function __memtag_hint(p, h, idx)
+  local u = __u32(p) % 268435456
+  return __i32(u + __memtag_hint_color(h, idx) * 268435456)
+end
+local function __memtag_hintstore(mem, p, n, h, idx)
+  local tag = __memtag_hint_color(h, idx)
+  local u = __memtag_store_range(mem, p, n, tag)
+  return __i32(u + tag * 268435456)
+end
+local function __memtag_hintstorez(mem, p, n, h, idx)
+  local tag = __memtag_hint_color(h, idx)
+  local u = __memtag_store_range(mem, p, n, tag)
+  __memtag_zero(mem, u, n)
+  return __i32(u + tag * 268435456)
+end
 local function __mem_grow(mem, delta)
   delta = __u32(delta)
   local old = mem.pages
   local mx = mem.max or 65536
   if mx > 65536 then mx = 65536 end
+  if mem.tagging and mx > 4096 then mx = 4096 end
   if delta > mx - old then return -1 end
   mem.pages = old + delta
   return old
@@ -1045,7 +1195,8 @@ local function __mem_copy(mem, dst, src, n)
   end
 end
 local function __new_memory(pages, max)
-  local mem = { pages = pages, max = max or 65536, cells = {} }
+  local mem = { pages = pages, max = max or 65536, cells = {}, tags = {}, tagging = false }
+  mem.tags[0] = 7
   mem.read8 = function(addr) return __mem_read8(mem, addr) end
   mem.read16 = function(addr) return __mem_read16(mem, addr) end
   mem.read32 = function(addr) return __mem_read32(mem, addr) end
@@ -1066,12 +1217,12 @@ end
 local function __new_table(initial, max)
   return { cells = {}, size = initial, max = max or initial }
 end
-W.mem_read8 = __mem_read8
-W.mem_read16 = __mem_read16
-W.mem_read32 = __mem_read32
-W.mem_write8 = __mem_write8
-W.mem_write16 = __mem_write16
-W.mem_write32 = __mem_write32
+W.mem_read8 = __memtag_read8
+W.mem_read16 = __memtag_read16
+W.mem_read32 = __memtag_read32
+W.mem_write8 = __memtag_write8
+W.mem_write16 = __memtag_write16
+W.mem_write32 = __memtag_write32
 W.mem_grow = __mem_grow
 W.mem_init = __mem_init
 W.mem_init_range = __mem_init_range
@@ -1079,6 +1230,25 @@ W.mem_fill = __mem_fill
 W.mem_copy = __mem_copy
 W.new_memory = __new_memory
 W.new_table = __new_table
+W.memtag_zero = __memtag_zero
+W.memtag_store_range = __memtag_store_range
+W.memtag_extract = __memtag_extract
+W.memtag_insert = __memtag_insert
+W.memtag_copy = __memtag_copy
+W.memtag_sub = __memtag_sub
+W.memtag_load = __memtag_load
+W.memtag_untag = __memtag_untag
+W.memtag_untagstore = __memtag_untagstore
+W.memtag_untagstorez = __memtag_untagstorez
+W.memtag_store = __memtag_store
+W.memtag_storez = __memtag_storez
+W.memtag_random = __memtag_random
+W.memtag_randomstore = __memtag_randomstore
+W.memtag_randomstorez = __memtag_randomstorez
+W.memtag_add = __memtag_add
+W.memtag_hint = __memtag_hint
+W.memtag_hintstore = __memtag_hintstore
+W.memtag_hintstorez = __memtag_hintstorez
 
 local function __i32_extend8_s(x)
   local b = __u32(x) % 256

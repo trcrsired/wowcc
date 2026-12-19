@@ -212,6 +212,9 @@ covered by tests:
   `memory.copy`, `memory.fill` (`0xFC 8`-`11`);
 - wide arithmetic: `i64.add128`, `i64.sub128`, `i64.mul_wide_s`,
   `i64.mul_wide_u` (`0xFC 19`-`22`);
+- experimental WebAssembly memory tagging ops `memtag.status` through
+  `memtag.hintstorez` (`0xFC 20`-`2F`, `0xFC 33`, `0xFC 36`-`38`), with
+  software shadow tags and pointer tag checks enabled by `-fsanitize=memtag`;
 - one memory (multi-memory rejected cleanly), one table in the current MVP
   shape;
 - reject with diagnostic: SIMD (`v128`), threads/atomics/shared memory, GC,

@@ -186,6 +186,12 @@ struct data_segment
 	vec<u8> bytes;
 };
 
+struct memtag_global_range
+{
+	u32 address{};
+	u32 size{};
+};
+
 struct instr
 {
 	u16 op{};
@@ -221,6 +227,7 @@ struct wasm_module
 	vec<export_entry> exports;
 	vec<elem_segment> elems;
 	vec<data_segment> data;
+	vec<memtag_global_range> memtag_globals;
 	vec<func_body> bodies;
 	u32 imported_func_count{};
 	u32 imported_table_count{};
@@ -240,6 +247,7 @@ struct emit_options
 	str target;
 	bool optimize_ignored{};
 	bool strip{};
+	bool memtag{};
 };
 
 str emit_lua(wasm_module const &mod, str const &filename, emit_options const &opts) throws;

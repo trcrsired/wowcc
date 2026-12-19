@@ -58,6 +58,7 @@ int tool_main(::fast_io::cstring_view program,
 	bool have_output{};
 	bool check_only{};
 	bool strip{};
+	bool memtag{};
 	bool end_options{};
 	str target;
 	target.assign("vanillalua-wow");
@@ -130,6 +131,11 @@ int tool_main(::fast_io::cstring_view program,
 			strip = true;
 			continue;
 		}
+		if (!end_options && arg == "-fsanitize=memtag")
+		{
+			memtag = true;
+			continue;
+		}
 		if (!end_options && arg.starts_with("-O"))
 		{
 			// Optimization levels are accepted but currently ignored.
@@ -180,6 +186,7 @@ int tool_main(::fast_io::cstring_view program,
 		emit_options opts{};
 		opts.target = target;
 		opts.strip = strip;
+		opts.memtag = memtag;
 		str lua{emit_lua(mod, input_path, opts)};
 		write_all_text(output_path, lua);
 		return 0;

@@ -90,9 +90,9 @@ void write_all_text(str const &path, str const &content) throws
 
 void print_diag(char const *program) throws
 {
-	::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: ",
-						::fast_io::mnp::os_c_str(g_diag.file.data()), ":", g_diag.offset, ": ",
-						::fast_io::mnp::os_c_str(g_diag.message.data()), "\n");
+	::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ",
+						  ::fast_io::mnp::os_c_str(g_diag.file.data()), ":", g_diag.offset, ": ",
+						  ::fast_io::mnp::os_c_str(g_diag.message.data()));
 }
 
 } // namespace
@@ -160,7 +160,7 @@ int tool_main(int argc, char **argv) throws
 		{
 			if (i + 1 >= argc)
 			{
-				::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: --target requires an argument\n");
+				::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: --target requires an argument");
 				return 2;
 			}
 			++i;
@@ -172,7 +172,7 @@ int tool_main(int argc, char **argv) throws
 		{
 			if (i + 1 >= argc)
 			{
-				::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: -o requires a file path\n");
+				::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: -o requires a file path");
 				return 2;
 			}
 			++i;
@@ -202,13 +202,13 @@ int tool_main(int argc, char **argv) throws
 		}
 		if (!end_options && arg[0] == '-')
 		{
-			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unknown option ",
-								::fast_io::mnp::os_c_str(arg), "\n");
+			::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: unknown option ",
+								  ::fast_io::mnp::os_c_str(arg));
 			return 2;
 		}
 		if (have_input)
 		{
-			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: more than one input file\n");
+			::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: more than one input file");
 			return 2;
 		}
 		input_path.clear();
@@ -217,13 +217,13 @@ int tool_main(int argc, char **argv) throws
 	}
 	if (str_eq(target.data(), "vanillalua-wow") == false)
 	{
-		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unsupported target '",
-							::fast_io::mnp::os_c_str(target.data()), "' (expected vanillalua-wow)\n");
+		::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: unsupported target '",
+							  ::fast_io::mnp::os_c_str(target.data()), "' (expected vanillalua-wow)");
 		return 2;
 	}
 	if (!have_input)
 	{
-		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: missing input file\n");
+		::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: missing input file");
 		print_usage(program);
 		return 2;
 	}
@@ -258,8 +258,7 @@ int tool_main(int argc, char **argv) throws
 		}
 		else
 		{
-			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: ");
-			::fast_io::io::perrln(e);
+			::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ", e);
 		}
 		return 1;
 	}

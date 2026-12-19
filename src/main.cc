@@ -113,7 +113,7 @@ try
 	{
 		return 1;
 	}
-	::fast_io::string_view const base{base_name(args[0])};
+	::fast_io::string_view const base{base_name(args.front())};
 	::fast_io::string_view const stem{base.ends_with(".exe") || base.ends_with(".EXE")
 										  ? base.subview(0, base.size() - 4)
 										  : base};
@@ -122,14 +122,14 @@ try
 		::fast_io::string_view const tool{stem.subview(6)};
 		if (is_tool_name(tool))
 		{
-			return run_tool(tool, args[0], args, 1);
+			return run_tool(tool, args.front(), args, 1);
 		}
 		::fast_io::io::perr("wowcc: error: unknown tool '", tool, "'\n");
 		return 2;
 	}
 	if (args.size() < 2)
 	{
-		return run_tool("help", args[0], args, 1);
+		return run_tool("help", args.front(), args, 1);
 	}
 	::fast_io::cstring_view const &arg1{args[1]};
 	if (arg1 == "--help" || arg1 == "-h")
@@ -142,7 +142,7 @@ try
 				return run_tool(tool, ::fast_io::cstring_view{"wowcc-wasm2lua"}, args, 3);
 			}
 		}
-		return run_tool("help", args[0], args, 1);
+		return run_tool("help", args.front(), args, 1);
 	}
 	if (arg1 == "--version")
 	{

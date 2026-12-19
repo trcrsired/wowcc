@@ -246,7 +246,7 @@ private:
 		{
 			fail_msg("control stack underflow", body_->body_offset);
 		}
-		return ctrl_[ctrl_.size() - 1];
+		return ctrl_.back();
 	}
 
 	void pop_any(sz off, stack_val &out) throws
@@ -967,7 +967,7 @@ private:
 
 	void handle_return(instr const &ins) throws
 	{
-		ctrl_frame const &ff{ctrl_[0]};
+		ctrl_frame const &ff{ctrl_.front()};
 		vec<u32> regs(ff.end_types.size());
 		for (sz i{ff.end_types.size()}; i--;)
 		{

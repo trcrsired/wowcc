@@ -66,9 +66,9 @@ public:
 	u32 read_fixed_u32() throws
 	{
 		auto p{read_bytes(4)};
-		return static_cast<u32>(static_cast<u8>(p[0])) | (static_cast<u32>(static_cast<u8>(p[1])) << 8) |
+		return static_cast<u32>(static_cast<u8>(p.front())) | (static_cast<u32>(static_cast<u8>(p[1])) << 8) |
 			   (static_cast<u32>(static_cast<u8>(p[2])) << 16) |
-			   (static_cast<u32>(static_cast<u8>(p[3])) << 24);
+			   (static_cast<u32>(static_cast<u8>(p.back())) << 24);
 	}
 
 	u64 read_fixed_u64() throws
@@ -860,8 +860,8 @@ wasm_module parse_wasm(::fast_io::span<char const> data, str const &filename) th
 	}
 	byte_reader r{data, 0};
 	auto magic{r.read_bytes(4)};
-	if (static_cast<u8>(magic[0]) != 0x00 || static_cast<u8>(magic[1]) != 0x61 ||
-		static_cast<u8>(magic[2]) != 0x73 || static_cast<u8>(magic[3]) != 0x6D)
+	if (static_cast<u8>(magic.front()) != 0x00 || static_cast<u8>(magic[1]) != 0x61 ||
+		static_cast<u8>(magic[2]) != 0x73 || static_cast<u8>(magic.back()) != 0x6D)
 	{
 		fail_msg("invalid WebAssembly magic", 0);
 	}

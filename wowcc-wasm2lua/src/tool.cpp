@@ -28,7 +28,7 @@ void write_all_text(str const &path, str const &content) throws
 {
 	auto cv = ::fast_io::mnp::code_cvt<::fast_io::encoding_scheme::execution_charset,
 									   ::fast_io::encoding_scheme::utf>(content);
-	if (path.size() == 1 && path[0] == '-')
+	if (path.size() == 1 && path.front() == '-')
 	{
 		::fast_io::io::print(cv);
 		return;

@@ -134,6 +134,8 @@ repository `.clang-format`.
   keep public headers free of OOP wrappers and hidden global state.
 - Use east const: `T const &x`, `T const *p`.
 - Prefer prefix increment: `++i`.
+- Prefer `.front()` and `.back()` over `[0]` and `[size() - 1]` when
+  accessing the first or last element of a container/view.
 - Forward loops cache the bound and use `!=`:
   `for (::std::size_t i{}, n{v.size()}; i != n; ++i)`. Do not call
   `.size()` or recompute the bound on every iteration.

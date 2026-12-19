@@ -79,8 +79,7 @@ int run_tool(::fast_io::string_view tool, ::fast_io::cstring_view program, arg_l
 	}
 	if (tool == "help")
 	{
-		::fast_io::io::print(::fast_io::out(),
-							 "wowcc multicall compiler driver\n"
+		::fast_io::io::print("wowcc multicall compiler driver\n"
 							 "Usage: wowcc --<tool> [args...]\n"
 							 "       wowcc-<tool> [args...]\n"
 							 "Tools: cc c++ wasm2lua objdump readobj readelf c++filt nm ar ranlib strip "
@@ -147,7 +146,7 @@ try
 	}
 	if (arg1 == "--version")
 	{
-		::fast_io::io::print(::fast_io::out(), "wowcc 0.1.0\n");
+		::fast_io::io::print("wowcc 0.1.0\n");
 		return 0;
 	}
 	if (arg1.starts_with("--"))

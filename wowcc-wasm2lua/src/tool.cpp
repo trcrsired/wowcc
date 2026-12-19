@@ -14,7 +14,7 @@ namespace
 
 void print_usage(::fast_io::cstring_view program) throws
 {
-	::fast_io::io::print(::fast_io::out(), "Usage: ", program,
+	::fast_io::io::print("Usage: ", program,
 						 " [options] <input.wasm>\n"
 						 "Options:\n"
 						 "  --target=vanillalua-wow   select the Lua 5.1/WoW target (default)\n"
@@ -30,7 +30,7 @@ void write_all_text(str const &path, str const &content) throws
 									   ::fast_io::encoding_scheme::utf>(content);
 	if (path.size() == 1 && path[0] == '-')
 	{
-		::fast_io::io::print(::fast_io::out(), cv);
+		::fast_io::io::print(cv);
 		return;
 	}
 	::fast_io::obuf_file obf(path);
@@ -77,7 +77,7 @@ int tool_main(::fast_io::cstring_view program,
 		}
 		if (!end_options && arg == "--version")
 		{
-			::fast_io::io::print(::fast_io::out(), "wowcc-wasm2lua " WOWCC_VERSION "\n");
+			::fast_io::io::print("wowcc-wasm2lua " WOWCC_VERSION "\n");
 			return 0;
 		}
 		if (!end_options && arg == "--check")

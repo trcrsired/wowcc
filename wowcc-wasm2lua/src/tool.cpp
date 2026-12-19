@@ -142,7 +142,7 @@ int tool_main(int argc, char **argv) throws
 		}
 		if (!end_options && str_eq(arg, "--version"))
 		{
-			::fast_io::io::println(::fast_io::out(), "wowcc-wasm2lua ", WOWCC_VERSION);
+			::fast_io::io::print(::fast_io::out(), "wowcc-wasm2lua ", WOWCC_VERSION, "\n");
 			return 0;
 		}
 		if (!end_options && str_eq(arg, "--check"))
@@ -160,7 +160,7 @@ int tool_main(int argc, char **argv) throws
 		{
 			if (i + 1 >= argc)
 			{
-				::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: --target requires an argument");
+				::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: --target requires an argument\n");
 				return 2;
 			}
 			++i;
@@ -172,7 +172,7 @@ int tool_main(int argc, char **argv) throws
 		{
 			if (i + 1 >= argc)
 			{
-				::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: -o requires a file path");
+				::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: -o requires a file path\n");
 				return 2;
 			}
 			++i;
@@ -202,13 +202,13 @@ int tool_main(int argc, char **argv) throws
 		}
 		if (!end_options && arg[0] == '-')
 		{
-			::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: unknown option ",
-								  ::fast_io::mnp::os_c_str(arg));
+			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unknown option ",
+								::fast_io::mnp::os_c_str(arg), "\n");
 			return 2;
 		}
 		if (have_input)
 		{
-			::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: more than one input file");
+			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: more than one input file\n");
 			return 2;
 		}
 		input_path.clear();
@@ -217,13 +217,13 @@ int tool_main(int argc, char **argv) throws
 	}
 	if (str_eq(target.data(), "vanillalua-wow") == false)
 	{
-		::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: unsupported target '",
-							  ::fast_io::mnp::os_c_str(target.data()), "' (expected vanillalua-wow)");
+		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unsupported target '",
+							::fast_io::mnp::os_c_str(target.data()), "' (expected vanillalua-wow)\n");
 		return 2;
 	}
 	if (!have_input)
 	{
-		::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: missing input file");
+		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: missing input file\n");
 		print_usage(program);
 		return 2;
 	}

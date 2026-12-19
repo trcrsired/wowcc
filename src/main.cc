@@ -102,16 +102,16 @@ int run_tool(char const *tool, int argc, char **argv) throws
 	}
 	if (str_eq(tool, "help"))
 	{
-		::fast_io::io::println(::fast_io::out(),
-							   "wowcc multicall compiler driver\n"
-							   "Usage: wowcc --<tool> [args...]\n"
-							   "       wowcc-<tool> [args...]\n"
-							   "Tools: cc c++ wasm2lua objdump readobj readelf c++filt nm ar ranlib strip "
-							   "size strings addr2line symbolizer dwarfdump objcopy as ld stubify");
+		::fast_io::io::print(::fast_io::out(),
+							 "wowcc multicall compiler driver\n"
+							 "Usage: wowcc --<tool> [args...]\n"
+							 "       wowcc-<tool> [args...]\n"
+							 "Tools: cc c++ wasm2lua objdump readobj readelf c++filt nm ar ranlib strip "
+							 "size strings addr2line symbolizer dwarfdump objcopy as ld stubify\n");
 		return 0;
 	}
-	::fast_io::io::perrln("wowcc: error: tool '",
-						  ::fast_io::mnp::os_c_str(tool), "' is not implemented yet");
+	::fast_io::io::perr("wowcc: error: tool '",
+						::fast_io::mnp::os_c_str(tool), "' is not implemented yet\n");
 	return 1;
 }
 
@@ -158,8 +158,8 @@ try
 		{
 			return run_tool(tool, argc, argv);
 		}
-		::fast_io::io::perrln("wowcc: error: unknown tool '",
-							  ::fast_io::mnp::os_c_str(tool), "'");
+		::fast_io::io::perr("wowcc: error: unknown tool '",
+							::fast_io::mnp::os_c_str(tool), "'\n");
 		return 2;
 	}
 	if (argc < 2 || argv[1] == nullptr)
@@ -176,7 +176,7 @@ try
 	}
 	if (str_eq(argv[1], "--version"))
 	{
-		::fast_io::io::println(::fast_io::out(), "wowcc 0.1.0");
+		::fast_io::io::print(::fast_io::out(), "wowcc 0.1.0\n");
 		return 0;
 	}
 	if (argv[1][0] == '-' && argv[1][1] == '-')
@@ -186,11 +186,11 @@ try
 		{
 			return run_tool(tool, argc - 1, argv + 1);
 		}
-		::fast_io::io::perrln("wowcc: error: unknown option '",
-							  ::fast_io::mnp::os_c_str(argv[1]), "'");
+		::fast_io::io::perr("wowcc: error: unknown option '",
+							::fast_io::mnp::os_c_str(argv[1]), "'\n");
 		return 2;
 	}
-	::fast_io::io::perrln("wowcc: error: expected --<tool> or a wowcc-<tool> symlink");
+	::fast_io::io::perr("wowcc: error: expected --<tool> or a wowcc-<tool> symlink\n");
 	return 2;
 }
 catch throws(::std::error e)

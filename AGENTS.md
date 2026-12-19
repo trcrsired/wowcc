@@ -165,9 +165,26 @@ repository `.clang-format`.
   ::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ", e);
   ```
 
-- Multi-line output (usage/help text, banners, diagnostic blocks) belongs in
-  one `::fast_io::io::print`/`println` call with one multi-line string, not a
-  series of `println` calls:
+- If the last argument is a string literal, end that literal with `\n` and
+  use `::fast_io::io::print`/`::fast_io::io::perr` instead of
+  `println`/`perrln`. Keep `println`/`perrln` only when the last argument is
+  not a string literal (for example `perrln(e)`):
+
+  ```cpp
+  // BAD
+  ::fast_io::io::println(::fast_io::out(), "wowcc 0.1.0");
+  ::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: missing input file");
+
+  // GOOD
+  ::fast_io::io::print(::fast_io::out(), "wowcc 0.1.0\n");
+  ::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: missing input file\n");
+  ::fast_io::io::perrln(e);
+  ```
+
+- Multi-line output (usage/help text, banners, diagnostic blocks) is a single
+  `::fast_io::io::print`/`perr` call with adjacent string literals, not a
+  series of print calls. Adjacent literals concatenate normally, so just put
+  `\n` at line ends and a final `\n` on the last literal:
 
   ```cpp
   // BAD
@@ -175,9 +192,8 @@ repository `.clang-format`.
   ::fast_io::io::println(::fast_io::out(), "  --help, --version");
 
   // GOOD
-  ::fast_io::io::print(::fast_io::out(),
-      "Options:\n"
-      "  --help, --version\n");
+  ::fast_io::io::print(::fast_io::out(), "Options:\n"
+                                         "  --help, --version\n");
   ```
 
 - No runtime `printf` debugging left in commits.

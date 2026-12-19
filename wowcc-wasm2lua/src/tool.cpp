@@ -24,11 +24,6 @@ void print_usage(::fast_io::cstring_view program) throws
 						 "  --help, --version\n");
 }
 
-::fast_io::native_file_loader read_all_file(str const &path) throws
-{
-	return ::fast_io::native_file_loader(::fast_io::mnp::os_c_str(path.c_str()));
-}
-
 void write_all_text(str const &path, str const &content) throws
 {
 	auto cv = ::fast_io::mnp::code_cvt<::fast_io::encoding_scheme::execution_charset,
@@ -38,7 +33,7 @@ void write_all_text(str const &path, str const &content) throws
 		::fast_io::io::print(::fast_io::out(), cv);
 		return;
 	}
-	::fast_io::obuf_file obf(::fast_io::mnp::os_c_str(path.c_str()));
+	::fast_io::obuf_file obf(path);
 	::fast_io::io::print(obf, cv);
 }
 
@@ -170,7 +165,7 @@ int tool_main(::fast_io::cstring_view program,
 	{
 		g_diag.file = input_path;
 		g_diag.active = false;
-		::fast_io::native_file_loader bytes{read_all_file(input_path)};
+		::fast_io::native_file_loader bytes{input_path};
 		wasm_module mod{parse_wasm(::fast_io::span<char const>{::fast_io::freestanding::from_range, bytes},
 								   input_path)};
 		if (check_only)

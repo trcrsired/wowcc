@@ -165,6 +165,21 @@ repository `.clang-format`.
   ::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ", e);
   ```
 
+- Multi-line output (usage/help text, banners, diagnostic blocks) belongs in
+  one `::fast_io::io::print`/`println` call with one multi-line string, not a
+  series of `println` calls:
+
+  ```cpp
+  // BAD
+  ::fast_io::io::println(::fast_io::out(), "Options:");
+  ::fast_io::io::println(::fast_io::out(), "  --help, --version");
+
+  // GOOD
+  ::fast_io::io::print(::fast_io::out(),
+      "Options:\n"
+      "  --help, --version\n");
+  ```
+
 - No runtime `printf` debugging left in commits.
 
 ## Agent workflow

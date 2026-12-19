@@ -51,14 +51,14 @@ bool starts_with(char const *s, char const *prefix) noexcept
 
 void print_usage(char const *program) throws
 {
-	::fast_io::io::println(::fast_io::out(), "Usage: ", ::fast_io::mnp::os_c_str(program),
-						   " [options] <input.wasm>");
-	::fast_io::io::println(::fast_io::out(), "Options:");
-	::fast_io::io::println(::fast_io::out(), "  --target=vanillalua-wow   select the Lua 5.1/WoW target (default)");
-	::fast_io::io::println(::fast_io::out(), "  -o <file>                 write generated Lua to <file> (default: stdout)");
-	::fast_io::io::println(::fast_io::out(), "  -O...                     accepted and ignored for now");
-	::fast_io::io::println(::fast_io::out(), "  --check                   parse and validate only");
-	::fast_io::io::println(::fast_io::out(), "  --help, --version");
+	::fast_io::io::print(::fast_io::out(), "Usage: ", ::fast_io::mnp::os_c_str(program),
+						 " [options] <input.wasm>\n"
+						 "Options:\n"
+						 "  --target=vanillalua-wow   select the Lua 5.1/WoW target (default)\n"
+						 "  -o <file>                 write generated Lua to <file> (default: stdout)\n"
+						 "  -O...                     accepted and ignored for now\n"
+						 "  --check                   parse and validate only\n"
+						 "  --help, --version\n");
 }
 
 vec<u8> read_all_file(str const &path) throws

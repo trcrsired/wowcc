@@ -15,13 +15,10 @@ end
 W.trap = __trap
 
 local function __u32(x)
-  x = x % __u32mod
-  if x < 0 then x = x + __u32mod end
-  return x
+  return x % __u32mod
 end
 local function __i32(x)
   x = x % __u32mod
-  if x < 0 then x = x + __u32mod end
   if x >= __i32sign then x = x - __u32mod end
   return x
 end
@@ -144,8 +141,18 @@ W.clz32 = __clz32
 W.ctz32 = __ctz32
 W.popcnt32 = __popcnt32
 
-local function __iadd(a, b) return __i32(a + b) end
-local function __isub(a, b) return __i32(a - b) end
+local function __iadd(a, b)
+  local r = a + b
+  if r > __i32sign - 1 then r = r - __u32mod
+  elseif r < -__i32sign then r = r + __u32mod end
+  return r
+end
+local function __isub(a, b)
+  local r = a - b
+  if r > __i32sign - 1 then r = r - __u32mod
+  elseif r < -__i32sign then r = r + __u32mod end
+  return r
+end
 local function __imul(a, b)
   a = __u32(a)
   b = __u32(b)

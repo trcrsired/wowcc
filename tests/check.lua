@@ -35,6 +35,8 @@ do
 	local e = load("add.lua").instantiate({}).exports
 	assert_eq("add", e.add(2, 3), 5)
 	assert_eq("add wrap", e.add(-2147483648, -1), 2147483647)
+	assert_eq("add wrap high", e.add(2147483647, 1), -2147483648)
+	assert_eq("add wrap low", e.add(-2147483648, -2147483648), 0)
 end
 
 -- Control flow.

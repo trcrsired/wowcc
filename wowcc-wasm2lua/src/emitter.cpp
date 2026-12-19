@@ -1744,6 +1744,52 @@ private:
 		}
 	}
 
+	void gen_i32_addsub(bool is_sub, sz off) throws
+	{
+		stack_val b;
+		pop_expect(valtype::i32, off, b);
+		stack_val a;
+		pop_expect(valtype::i32, off, a);
+		u32 const d{alloc_reg()};
+		{
+			str line;
+			append_reg(line, d);
+			if (is_sub)
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+				append_reg(line, a.reg);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - ");
+				append_reg(line, b.reg);
+			}
+			else
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+				append_reg(line, a.reg);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + ");
+				append_reg(line, b.reg);
+			}
+			emit_line(line);
+		}
+		{
+			str line;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " > 2147483647 then ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - 4294967296 elseif ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " < -2147483648 then ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4294967296 end");
+			emit_line(line);
+		}
+		push_val(valtype::i32, d);
+	}
+
 	void gen_binop(valtype in, valtype out, ::fast_io::string_view fn, sz off) throws
 	{
 		stack_val b;

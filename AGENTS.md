@@ -152,6 +152,19 @@ repository `.clang-format`.
   (fast_io's `AGENTS.md` has the detailed rationale.)
 - Error messages are user-facing diagnostics on stderr; include source file
   and byte offset/line where available.
+- Print each diagnostic in a single `::fast_io::io::perrln(...)` call with all
+  pieces as arguments instead of splitting it across multiple `perr`/`perrln`
+  calls (one call also avoids extra flush/lock overhead):
+
+  ```cpp
+  // BAD
+  ::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: ");
+  ::fast_io::io::perrln(e);
+
+  // GOOD
+  ::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ", e);
+  ```
+
 - No runtime `printf` debugging left in commits.
 
 ## Agent workflow

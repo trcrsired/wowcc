@@ -2,6 +2,7 @@
 
 #include <fast_io.h>
 #include <fast_io_dsal/string.h>
+#include <fast_io_dsal/span.h>
 #include <fast_io_dsal/string_view.h>
 #include <fast_io_dsal/vector.h>
 
@@ -22,32 +23,6 @@ using str = ::fast_io::basic_string<char>;
 template <typename T>
 using vec = ::fast_io::vector<T>;
 
-inline void append_bytes(str &out, char const *p, sz n)
-{
-	out.append(::fast_io::containers::basic_string_view<char>{p, n});
-}
-
-inline void append_cstr(str &out, char const *p)
-{
-	sz n{};
-	while (p[n] != 0)
-	{
-		++n;
-	}
-	append_bytes(out, p, n);
-}
-
-inline void append_str(str &out, str const &s)
-{
-	out.append(s);
-}
-
-template <typename T>
-inline void append_num(str &out, T value)
-{
-	out.append(::fast_io::concat_fast_io(value));
-}
-
 struct diagnostic_state
 {
 	str file;
@@ -66,10 +41,10 @@ inline diagnostic_state g_diag;
 	throw throws::std::errc::invalid_argument;
 }
 
-[[noreturn]] inline void fail_cstr(char const *message, sz offset) throws
+[[noreturn]] inline void fail_msg(::fast_io::string_view message, sz offset) throws
 {
 	str m;
-	append_cstr(m, message);
+	m.append(message);
 	fail(m, offset);
 }
 
@@ -99,11 +74,11 @@ inline valtype valtype_from_byte(u8 b) throws
 	case 0x7C:
 		return valtype::f64;
 	default:
-		fail_cstr("unsupported or invalid value type", 0);
+		fail_msg("unsupported or invalid value type", 0);
 	}
 }
 
-inline char const *valtype_name(valtype t) noexcept
+inline ::fast_io::cstring_view valtype_name(valtype t) noexcept
 {
 	switch (t)
 	{
@@ -258,7 +233,7 @@ struct wasm_module
 	u32 data_count{};
 };
 
-wasm_module parse_wasm(u8 const *data, sz size, str const &filename) throws;
+wasm_module parse_wasm(vec<u8> const &bytes, str const &filename) throws;
 void validate_module(wasm_module const &mod, str const &filename) throws;
 
 struct emit_options

@@ -1,10 +1,10 @@
 #pragma once
 
+#include <fast_io_dsal/string_view.h>
+#include <fast_io_dsal/vector.h>
+
 namespace wowcc::wasm2lua
 {
-
-// Entry point for the wasm2lua tool. argv[0] is the tool name
-// ("wowcc-wasm2lua" or "--wasm2lua"); arguments start at argv[1].
-int tool_main(int argc, char **argv) throws;
-
-} // namespace wowcc::wasm2lua
+int tool_main(::fast_io::cstring_view program,
+			  ::fast_io::vector<::fast_io::cstring_view> const &args) throws;
+}

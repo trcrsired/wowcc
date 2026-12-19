@@ -3,32 +3,30 @@
 #include <fast_io.h>
 #include <fast_io_dsal/array.h>
 #include <fast_io_dsal/string_view.h>
+#include <fast_io_dsal/vector.h>
 #include "wowcc/wasm2lua/tool.h"
 
 namespace
 {
 
-char const *base_name(char const *path) noexcept
+using arg_list = ::fast_io::vector<::fast_io::cstring_view>;
+
+::fast_io::string_view base_name(::fast_io::cstring_view path) noexcept
 {
-	if (path == nullptr)
+	::std::size_t start{};
+	for (::std::size_t i{}, n{path.size()}; i != n; ++i)
 	{
-		return "";
-	}
-	char const *last{path};
-	for (char const *p{path}; *p != 0; ++p)
-	{
-		if (*p == '/' || *p == '\\')
+		if (path[i] == '/' || path[i] == '\\')
 		{
-			last = p + 1;
+			start = i + 1;
 		}
 	}
-	return last;
+	return path.subview(start);
 }
 
-bool is_tool_name(char const *name) noexcept
+bool is_tool_name(::fast_io::string_view name) noexcept
 {
-	::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(name)};
-	static constexpr ::fast_io::array<::fast_io::cstring_view, 20> tools{
+	static constexpr ::fast_io::array<::fast_io::string_view, 20> tools{
 		"cc",
 		"c++",
 		"wasm2lua",
@@ -50,9 +48,9 @@ bool is_tool_name(char const *name) noexcept
 		"ld",
 		"stubify",
 	};
-	for (::fast_io::cstring_view const &t : tools)
+	for (::fast_io::string_view const &t : tools)
 	{
-		if (view == t)
+		if (name == t)
 		{
 			return true;
 		}
@@ -60,18 +58,26 @@ bool is_tool_name(char const *name) noexcept
 	return false;
 }
 
-int run_tool(char const *tool, int argc, char **argv) throws
+arg_list args_from(arg_list const &args, ::std::size_t start)
 {
-	if (tool == nullptr)
+	arg_list out;
+	out.reserve(args.size() - start);
+	for (::std::size_t i{start}, n{args.size()}; i != n; ++i)
 	{
-		return 1;
+		out.push_back(args[i]);
 	}
-	::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(tool)};
-	if (view == "wasm2lua")
+	return out;
+}
+
+int run_tool(::fast_io::string_view tool, ::fast_io::cstring_view program, arg_list const &args,
+			 ::std::size_t start) throws
+{
+	if (tool == "wasm2lua")
 	{
-		return ::wowcc::wasm2lua::tool_main(argc, argv);
+		arg_list const tool_args{args_from(args, start)};
+		return ::wowcc::wasm2lua::tool_main(program, tool_args);
 	}
-	if (view == "help")
+	if (tool == "help")
 	{
 		::fast_io::io::print(::fast_io::out(),
 							 "wowcc multicall compiler driver\n"
@@ -81,8 +87,7 @@ int run_tool(char const *tool, int argc, char **argv) throws
 							 "size strings addr2line symbolizer dwarfdump objcopy as ld stubify\n");
 		return 0;
 	}
-	::fast_io::io::perr("wowcc: error: tool '",
-						::fast_io::mnp::os_c_str(tool), "' is not implemented yet\n");
+	::fast_io::io::perr("wowcc: error: tool '", tool, "' is not implemented yet\n");
 	return 1;
 }
 
@@ -91,77 +96,69 @@ int run_tool(char const *tool, int argc, char **argv) throws
 int main(int argc, char **argv)
 try
 {
-	if (argc == 0 || argv == nullptr || argv[0] == nullptr)
+	if (argc <= 0 || argv == nullptr)
 	{
 		return 1;
 	}
-	char const *base{base_name(argv[0])};
-	::std::size_t blen{::fast_io::cstr_len(base)};
-	if (blen > 4)
+	arg_list args;
+	args.reserve(static_cast<::std::size_t>(argc));
+	for (::std::int_least32_t i{}, n{static_cast<::std::int_least32_t>(argc)}; i != n; ++i)
 	{
-		char const *ext{base + blen - 4};
-		::fast_io::cstring_view const ext_view{::fast_io::mnp::os_c_str(ext)};
-		if (ext_view == ".exe" || ext_view == ".EXE")
+		if (argv[i] == nullptr)
 		{
-			blen -= 4;
+			continue;
 		}
+		args.push_back(::fast_io::cstring_view{::fast_io::mnp::os_c_str(argv[i])});
 	}
-	if (blen > 6 && base[0] == 'w' && base[1] == 'o' && base[2] == 'w' && base[3] == 'c' &&
-		base[4] == 'c' && base[5] == '-')
+	if (args.is_empty())
 	{
-		// Copy the tool name out of argv[0] so the .exe-stripped length is
-		// respected.
-		::fast_io::array<char, 64> tool_buf{};
-		::std::size_t const tlen{blen - 6};
-		if (tlen >= tool_buf.size())
-		{
-			return 2;
-		}
-		for (::std::size_t i{}; i < tlen; ++i)
-		{
-			tool_buf[i] = base[6 + i];
-		}
-		char const *tool{tool_buf.data()};
-		::fast_io::cstring_view const tool_view{::fast_io::mnp::os_c_str(tool)};
-		if (tool_view == "wasm2lua")
-		{
-			return ::wowcc::wasm2lua::tool_main(argc, argv);
-		}
+		return 1;
+	}
+	::fast_io::string_view const base{base_name(args[0])};
+	::fast_io::string_view const stem{base.ends_with(".exe") || base.ends_with(".EXE")
+										  ? base.subview(0, base.size() - 4)
+										  : base};
+	if (stem.size() > 6 && stem.starts_with("wowcc-"))
+	{
+		::fast_io::string_view const tool{stem.subview(6)};
 		if (is_tool_name(tool))
 		{
-			return run_tool(tool, argc, argv);
+			return run_tool(tool, args[0], args, 1);
 		}
-		::fast_io::io::perr("wowcc: error: unknown tool '",
-							::fast_io::mnp::os_c_str(tool), "'\n");
+		::fast_io::io::perr("wowcc: error: unknown tool '", tool, "'\n");
 		return 2;
 	}
-	if (argc < 2 || argv[1] == nullptr)
+	if (args.size() < 2)
 	{
-		return run_tool("help", argc, argv);
+		return run_tool("help", args[0], args, 1);
 	}
-	::fast_io::cstring_view const arg1{::fast_io::mnp::os_c_str(argv[1])};
+	::fast_io::cstring_view const &arg1{args[1]};
 	if (arg1 == "--help" || arg1 == "-h")
 	{
-		if (argc >= 3 && argv[2] != nullptr && is_tool_name(argv[2]))
+		if (args.size() >= 3)
 		{
-			return run_tool(argv[2], argc - 2, argv + 2);
+			::fast_io::string_view const tool{args[2]};
+			if (is_tool_name(tool))
+			{
+				return run_tool(tool, ::fast_io::cstring_view{"wowcc-wasm2lua"}, args, 3);
+			}
 		}
-		return run_tool("help", argc, argv);
+		return run_tool("help", args[0], args, 1);
 	}
 	if (arg1 == "--version")
 	{
 		::fast_io::io::print(::fast_io::out(), "wowcc 0.1.0\n");
 		return 0;
 	}
-	if (argv[1][0] == '-' && argv[1][1] == '-')
+	if (arg1.starts_with("--"))
 	{
-		char const *tool{argv[1] + 2};
+		::fast_io::string_view const option{arg1};
+		::fast_io::string_view const tool{option.subview(2)};
 		if (is_tool_name(tool))
 		{
-			return run_tool(tool, argc - 1, argv + 1);
+			return run_tool(tool, ::fast_io::cstring_view{"wowcc-wasm2lua"}, args, 2);
 		}
-		::fast_io::io::perr("wowcc: error: unknown option '",
-							::fast_io::mnp::os_c_str(argv[1]), "'\n");
+		::fast_io::io::perr("wowcc: error: unknown option '", arg1, "'\n");
 		return 2;
 	}
 	::fast_io::io::perr("wowcc: error: expected --<tool> or a wowcc-<tool> symlink\n");

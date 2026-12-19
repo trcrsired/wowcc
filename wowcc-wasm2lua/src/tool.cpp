@@ -1,6 +1,5 @@
 #include "internal.h"
 #include <fast_io_device.h>
-#include <fast_io_dsal/algorithms/copy.h>
 #include "wowcc/wasm2lua/tool.h"
 
 #if !defined(WOWCC_VERSION)
@@ -13,9 +12,9 @@ namespace wowcc::wasm2lua
 namespace
 {
 
-void print_usage(char const *program) throws
+void print_usage(::fast_io::cstring_view program) throws
 {
-	::fast_io::io::print(::fast_io::out(), "Usage: ", ::fast_io::mnp::os_c_str(program),
+	::fast_io::io::print(::fast_io::out(), "Usage: ", program,
 						 " [options] <input.wasm>\n"
 						 "Options:\n"
 						 "  --target=vanillalua-wow   select the Lua 5.1/WoW target (default)\n"
@@ -27,13 +26,13 @@ void print_usage(char const *program) throws
 
 vec<u8> read_all_file(str const &path) throws
 {
-	::fast_io::native_file_loader loader(::fast_io::mnp::os_c_str(path.data()));
+	::fast_io::native_file_loader loader(::fast_io::mnp::os_c_str(path.c_str()));
 	sz const n{loader.size()};
 	vec<u8> out;
 	out.resize(n);
-	if (n != 0)
+	for (sz i{}; i != n; ++i)
 	{
-		::fast_io::algorithms::copy_n_iters(loader.data(), n, out.data());
+		out[i] = static_cast<u8>(loader[i]);
 	}
 	return out;
 }
@@ -41,38 +40,27 @@ vec<u8> read_all_file(str const &path) throws
 void write_all_text(str const &path, str const &content) throws
 {
 	auto cv = ::fast_io::mnp::code_cvt<::fast_io::encoding_scheme::execution_charset,
-									   ::fast_io::encoding_scheme::utf>(
-		::fast_io::basic_io_scatter_t<char>{content.data(), content.size()});
+									   ::fast_io::encoding_scheme::utf>(content);
 	if (path.size() == 1 && path[0] == '-')
 	{
 		::fast_io::io::print(::fast_io::out(), cv);
 		return;
 	}
-	::fast_io::obuf_file obf(::fast_io::mnp::os_c_str(path.data()));
+	::fast_io::obuf_file obf(::fast_io::mnp::os_c_str(path.c_str()));
 	::fast_io::io::print(obf, cv);
 }
 
-void print_diag(char const *program) throws
+void print_diag(::fast_io::cstring_view program) throws
 {
-	::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ",
-						  ::fast_io::mnp::os_c_str(g_diag.file.data()), ":", g_diag.offset, ": ",
-						  ::fast_io::mnp::os_c_str(g_diag.message.data()));
+	::fast_io::io::perrln(program, ": error: ", g_diag.file, ":", g_diag.offset, ": ", g_diag.message);
 }
 
 } // namespace
 
-int tool_main(int argc, char **argv) throws
+int tool_main(::fast_io::cstring_view program,
+			  ::fast_io::vector<::fast_io::cstring_view> const &args) throws
 {
-	if (argc == 0)
-	{
-		return 1;
-	}
-	char const *program{"wowcc-wasm2lua"};
-	if (argc > 0 && argv != nullptr && argv[0] != nullptr && argv[0][0] != '-')
-	{
-		program = argv[0];
-	}
-	if (argc == 1)
+	if (args.is_empty())
 	{
 		print_usage(program);
 		return 2;
@@ -85,117 +73,104 @@ int tool_main(int argc, char **argv) throws
 	bool check_only{};
 	bool end_options{};
 	str target;
-	append_cstr(target, "vanillalua-wow");
+	target.assign("vanillalua-wow");
 
-	for (::std::int_least32_t i{1}; i < argc; ++i)
+	for (sz i{}, n{args.size()}; i != n; ++i)
 	{
-		char const *arg{argv[i]};
-		if (arg == nullptr)
-		{
-			continue;
-		}
-		::fast_io::cstring_view const view{::fast_io::mnp::os_c_str(arg)};
-		if (!end_options && view == "--")
+		::fast_io::cstring_view const &arg{args[i]};
+		if (!end_options && arg == "--")
 		{
 			end_options = true;
 			continue;
 		}
-		if (!end_options && (view == "--help" || view == "-h"))
+		if (!end_options && (arg == "--help" || arg == "-h"))
 		{
 			print_usage(program);
 			return 0;
 		}
-		if (!end_options && view == "--version")
+		if (!end_options && arg == "--version")
 		{
 			::fast_io::io::print(::fast_io::out(), "wowcc-wasm2lua ", WOWCC_VERSION, "\n");
 			return 0;
 		}
-		if (!end_options && view == "--check")
+		if (!end_options && arg == "--check")
 		{
 			check_only = true;
 			continue;
 		}
-		if (!end_options && view.starts_with("--target="))
+		if (!end_options && arg.starts_with("--target="))
 		{
-			target.clear();
-			append_cstr(target, arg + 9);
+			target.assign(arg.subview(9));
 			continue;
 		}
-		if (!end_options && view == "--target")
+		if (!end_options && arg == "--target")
 		{
-			if (i + 1 >= argc)
+			if (i + 1 >= args.size())
 			{
-				::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: --target requires an argument\n");
+				::fast_io::io::perr(program, ": error: --target requires an argument\n");
 				return 2;
 			}
 			++i;
-			target.clear();
-			append_cstr(target, argv[i]);
+			target.assign(::fast_io::string_view{args[i]});
 			continue;
 		}
-		if (!end_options && (view == "-o" || view == "--output"))
+		if (!end_options && (arg == "-o" || arg == "--output"))
 		{
-			if (i + 1 >= argc)
+			if (i + 1 >= args.size())
 			{
-				::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: -o requires a file path\n");
+				::fast_io::io::perr(program, ": error: -o requires a file path\n");
 				return 2;
 			}
 			++i;
-			output_path.clear();
-			append_cstr(output_path, argv[i]);
+			output_path.assign(::fast_io::string_view{args[i]});
 			have_output = true;
 			continue;
 		}
-		if (!end_options && view.starts_with("--output="))
+		if (!end_options && arg.starts_with("--output="))
 		{
-			output_path.clear();
-			append_cstr(output_path, arg + 9);
+			output_path.assign(arg.subview(9));
 			have_output = true;
 			continue;
 		}
-		if (!end_options && view.starts_with("-o") && arg[2] != 0)
+		if (!end_options && arg.starts_with("-o") && arg.size() > 2)
 		{
-			output_path.clear();
-			append_cstr(output_path, arg + 2);
+			output_path.assign(arg.subview(2));
 			have_output = true;
 			continue;
 		}
-		if (!end_options && arg[0] == '-' && arg[1] == 'O')
+		if (!end_options && arg.starts_with("-O"))
 		{
 			// Optimization levels are accepted but currently ignored.
 			continue;
 		}
-		if (!end_options && arg[0] == '-')
+		if (!end_options && arg.starts_with("-"))
 		{
-			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unknown option ",
-								::fast_io::mnp::os_c_str(arg), "\n");
+			::fast_io::io::perr(program, ": error: unknown option ", arg, "\n");
 			return 2;
 		}
 		if (have_input)
 		{
-			::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: more than one input file\n");
+			::fast_io::io::perr(program, ": error: more than one input file\n");
 			return 2;
 		}
-		input_path.clear();
-		append_cstr(input_path, arg);
+		input_path.assign(::fast_io::string_view{arg});
 		have_input = true;
 	}
-	if (::fast_io::cstring_view{::fast_io::mnp::os_c_str(target.c_str())} != "vanillalua-wow")
+	if (target != "vanillalua-wow")
 	{
-		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: unsupported target '",
-							::fast_io::mnp::os_c_str(target.data()), "' (expected vanillalua-wow)\n");
+		::fast_io::io::perr(program, ": error: unsupported target '", target,
+							"' (expected vanillalua-wow)\n");
 		return 2;
 	}
 	if (!have_input)
 	{
-		::fast_io::io::perr(::fast_io::mnp::os_c_str(program), ": error: missing input file\n");
+		::fast_io::io::perr(program, ": error: missing input file\n");
 		print_usage(program);
 		return 2;
 	}
 	if (!have_output && !check_only)
 	{
-		output_path.clear();
-		append_cstr(output_path, "-");
+		output_path.assign("-");
 		have_output = true;
 	}
 
@@ -204,7 +179,7 @@ int tool_main(int argc, char **argv) throws
 		g_diag.file = input_path;
 		g_diag.active = false;
 		vec<u8> bytes{read_all_file(input_path)};
-		wasm_module mod{parse_wasm(bytes.data(), bytes.size(), input_path)};
+		wasm_module mod{parse_wasm(bytes, input_path)};
 		if (check_only)
 		{
 			return 0;
@@ -223,7 +198,7 @@ int tool_main(int argc, char **argv) throws
 		}
 		else
 		{
-			::fast_io::io::perrln(::fast_io::mnp::os_c_str(program), ": error: ", e);
+			::fast_io::io::perrln(program, ": error: ", e);
 		}
 		return 1;
 	}

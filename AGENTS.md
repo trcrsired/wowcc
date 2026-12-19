@@ -134,6 +134,20 @@ repository `.clang-format`.
   keep public headers free of OOP wrappers and hidden global state.
 - Use east const: `T const &x`, `T const *p`.
 - Prefer prefix increment: `++i`.
+- Forward loops cache the bound and use `!=`:
+  `for (::std::size_t i{}, n{v.size()}; i != n; ++i)`. Do not call
+  `.size()` or recompute the bound on every iteration.
+- Reverse loops use `for (::std::size_t i{v.size()}; i--;)`; do not write
+  `i-- > 0` or `i >= 0`.
+- For decrement steps of 2 or more with unsigned sizes, start at `n - 1` and
+  use `i < n` to catch wraparound:
+  `for (::std::size_t i{n - 1}; i < n; i -= 2)`.
+- Prefer indices and views over pointer arithmetic; do not use raw
+  `char const *` parameters or pointer-walking loops for string work.
+- Let fast_io do formatting and buffered output: use
+  `::fast_io::io::print`/`perr` to `::fast_io::ostring_ref_fast_io`,
+  `::fast_io::concat_fast_io` for whole constructed strings, and fast_io's
+  reserve/print machinery instead of hand-written append/format helpers.
 - All qualified names must be fully qualified with a leading `::` (for
   example `::fast_io::vector`, `::std::size_t`, `::fast_io::io::perrln`).
 - Use `::fast_io::vector` (not `::std::vector`) for dynamic arrays.

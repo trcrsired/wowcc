@@ -4,6 +4,65 @@ local function assert_eq(name, got, want)
 	end
 end
 
+-- Provide the WoW `bit` subset when running on stock Lua interpreters.
+if type(bit) ~= "table" then
+	local and4, or4, xor4 = {}, {}, {}
+	for a = 0, 15 do
+		for b = 0, 15 do
+			local av, bv = a, b
+			local ra, ro, rx, p = 0, 0, 0, 1
+			for i = 1, 4 do
+				local x = av % 2
+				local y = bv % 2
+				av = (av - x) / 2
+				bv = (bv - y) / 2
+				if x == 1 and y == 1 then ra = ra + p end
+				if x == 1 or y == 1 then ro = ro + p end
+				if x ~= y then rx = rx + p end
+				p = p * 2
+			end
+			and4[a * 16 + b] = ra
+			or4[a * 16 + b] = ro
+			xor4[a * 16 + b] = rx
+		end
+	end
+	local function u32(x)
+		return math.floor(x) % 4294967296
+	end
+	local function bop(a, b, tab)
+		a = u32(a)
+		b = u32(b)
+		local r, p = 0, 1
+		for i = 1, 8 do
+			local x = a % 16
+			local y = b % 16
+			r = r + tab[x * 16 + y] * p
+			p = p * 16
+			a = (a - x) / 16
+			b = (b - y) / 16
+		end
+		return r
+	end
+	bit = {
+		band = function(a, b) return bop(a, b, and4) end,
+		bor = function(a, b) return bop(a, b, or4) end,
+		bxor = function(a, b) return bop(a, b, xor4) end,
+		bnot = function(a) return 4294967295 - u32(a) end,
+		lshift = function(a, n)
+			a = u32(a)
+			n = u32(n) % 32
+			if n == 0 then return a end
+			return (a % (2 ^ (32 - n))) * (2 ^ n)
+		end,
+		rshift = function(a, n)
+			a = u32(a)
+			n = u32(n) % 32
+			if n == 0 then return a end
+			return math.floor(a / (2 ^ n))
+		end,
+	}
+end
+
 local function loader()
 	local m = assert(dofile("memtag_ops.lua"))
 	local ok = pcall(function() m.instantiate({}) end)

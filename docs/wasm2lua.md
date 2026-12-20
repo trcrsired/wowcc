@@ -106,8 +106,10 @@ Follow [`wow-lua-profile.md`](wow-lua-profile.md) for the target restrictions.
 7. **Numeric semantics**:
    - i32 values are canonical signed 32-bit doubles. Implement all bit ops
      (`and`, `or`, `xor`, `shl`, `shr_u`, `shr_s`, `rotl`, `rotr`, `clz`,
-     `ctz`, `popcnt`) with pure arithmetic/lookup helpers (e.g. 256-byte
-     lookup tables for bytewise ops). No `bit`/`bit32`.
+     `ctz`, `popcnt`) using WoW's `bit` subset (`bit.band`, `bit.bor`,
+     `bit.bxor`, `bit.bnot`, `bit.lshift`, `bit.rshift`) plus pure-Lua
+     helpers for operations WoW lacks (rotates, counts, etc.). Never use
+     `bit32` or LuaJIT-only `bit` functions.
    - i32 add/sub/wrap via `i32(...)` normalization; multiply via 16-bit
      partial products to stay within double precision before wrapping.
    - div/rem implement traps for zero and signed overflow (`INT_MIN / -1`),

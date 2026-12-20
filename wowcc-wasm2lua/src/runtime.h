@@ -8,6 +8,8 @@ local W = {}
 local __u32mod = 4294967296
 local __MAXU32 = 4294967295
 local __i32sign = 2147483648
+local __bit_band = bit.band
+local __bit_rshift = bit.rshift
 
 local function __trap(msg)
   error("wasm trap: " .. msg, 0)
@@ -934,16 +936,16 @@ local function __mem_len(mem)
 end
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > __mem_len(mem) then __trap("out of bounds memory access") end
-  local v = mem.cells[math.floor(addr / 4)] or 0
-  local b = addr % 4
+  local v = mem.cells[__bit_rshift(addr, 2)] or 0
+  local b = __bit_band(addr, 3)
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > __mem_len(mem) then __trap("out of bounds memory access") end
   val = __u32(val) % 256
-  local cell = math.floor(addr / 4)
+  local cell = __bit_rshift(addr, 2)
   local old = mem.cells[cell] or 0
-  local b = addr % 4
+  local b = __bit_band(addr, 3)
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
   local nv = old - oldb * factor + val * factor
@@ -959,8 +961,8 @@ local function __mem_write16(mem, addr, val)
 end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > __mem_len(mem) then __trap("out of bounds memory access") end
-  if addr % 4 == 0 then
-    return mem.cells[math.floor(addr / 4)] or 0
+  if __bit_band(addr, 3) == 0 then
+    return mem.cells[__bit_rshift(addr, 2)] or 0
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -970,8 +972,8 @@ end
 local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > __mem_len(mem) then __trap("out of bounds memory access") end
-  if addr % 4 == 0 then
-    mem.cells[math.floor(addr / 4)] = val
+  if __bit_band(addr, 3) == 0 then
+    mem.cells[__bit_rshift(addr, 2)] = val
     return
   end
   __mem_write8(mem, addr, val % 256)

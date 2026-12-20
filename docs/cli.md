@@ -117,5 +117,5 @@ the IR work rather than copied blindly from the old Node implementation.
 
 The legacy `wasm2lua` Node CLI used `wasm2lua <in.wasm> <out.lua>` and options
 such as `--pureLua`. We do not reproduce its JavaScript runtime or LuaJIT
-`bit` assumptions. A positional output path may be accepted later for
+extended `bit` assumptions. A positional output path may be accepted later for
 migration convenience, but the documented interface is `-o`.

@@ -17,8 +17,10 @@ targets are added as code lands.
    - Driver: `argv[0]` `wowcc-<tool>` dispatch equals `wowcc --<tool>`,
      unknown tool behavior, exit codes, diagnostics format.
    - Lua 5.1 compatibility lint on emitted text: forbidden tokens (`goto`,
-     `::`, `&`, `|`, `<<`, `>>`, `//`, `\x`, `bit32`, `ffi`, `jit`, `io.`,
-     `os.`, `debug.`, etc.) outside strings/comments; no global assignments.
+     `::`, `&`, `|`, `<<`, `>>`, `//`, `\x`, `bit32`, `ffi`, `jit`,
+     `bit.rol`, `bit.ror`, `bit.bswap`, `io.`, `os.`, `debug.`, etc.)
+     outside strings/comments; no global assignments. WoW's `bit` subset
+     (`band`, `bor`, `bxor`, `bnot`, `lshift`, `rshift`) is allowed.
 
 2. **Golden tests**
    - Small `.wasm` inputs with expected Lua output (or stable semantic
@@ -33,7 +35,10 @@ targets are added as code lands.
    - Do not use Lua 5.5 or LuaJIT as the authoritative compatibility check:
      they accept syntax/APIs that Lua 5.1 (WoW) does not. LuaJIT may be used
      only for extra smoke checks of the generated semantics (it shares Lua
-     5.1 syntax but adds `bit`/`ffi` that our output must not rely on).
+     5.1 syntax but adds `ffi`/`jit` and full LuaJIT `bit` including
+     `rol`/`ror` that our output must not rely on). Stock interpreters without
+     WoW's `bit` table should receive a restricted WoW-compatible `bit` shim
+     in test scripts.
    - Test harness should build `.wasm` fixtures from small binary generators
      in C++ or hex files, avoiding a Node/npm dependency. A `wat2wasm`/Clang
      wasm target may be used optionally for integration fixtures, not as a

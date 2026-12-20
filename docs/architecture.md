@@ -94,8 +94,10 @@ Key mapping decisions:
 - **Numbers**: Lua 5.1 has only IEEE-754 doubles. WebAssembly i32 values are
   canonical signed 32-bit doubles; i64 values are two-lane tables; f32
   rounding is explicit.
-- **No `bit` library assumption**: all bit operations are implemented in pure
-  Lua arithmetic.
+- **WoW `bit` subset only**: use `bit.band`, `bit.bor`, `bit.bxor`,
+  `bit.bnot`, `bit.lshift`, and `bit.rshift` where available; implement
+  missing operations (`rotl`, `rotr`, `clz`, `ctz`, `popcnt`, etc.) in pure
+  Lua.
 - **Memory**: flat sparse 32-bit cell storage with byte-level read/write helpers and
   explicit little-endian semantics; bounds and overflow checks on every
   access.

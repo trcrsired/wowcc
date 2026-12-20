@@ -31,7 +31,11 @@ and present in the WoW AddOn sandbox.
 - `table.pack`, `table.unpack`, `rawlen`, `math.tointeger`, `string.pack`,
   `string.unpack`, `string.packsize`, `utf8` library (Lua 5.2+/5.3+). Use
   Lua 5.1 equivalents (`unpack` if needed, `#`, manual byte handling).
-- `bit32` library, LuaJIT `bit`, `ffi`, `jit`, `ffi` cdata/structs.
+- `bit32` library, LuaJIT-only `bit` functions (`bit.rol`, `bit.ror`,
+  `bit.bswap`, `bit.tobit`, `bit.tohex`, ...), `ffi`, `jit`, `ffi`
+  cdata/structs. WoW's own `bit` library subset (`bit.band`, `bit.bor`,
+  `bit.bxor`, `bit.bnot`, `bit.lshift`, `bit.rshift`) is available; cache
+  those functions in locals rather than looking up `bit.*` on every use.
 - Integer subtype behavior; all numbers are IEEE-754 doubles.
 - `math.log(x, base)` — do not rely on the optional base argument; use
   `math.log(x) / math.log(2)` or other helpers if needed.
@@ -67,7 +71,9 @@ type.
   - `u32(x)`: if `x < 0` then `x + 4294967296` else `x`.
   - `i32(x)`: `x = x % 4294967296`; if `x >= 2147483648` then `x -= 4294967296`.
   - Bit operations take/return canonical signed i32 values (equivalent to
-    LuaJIT `bit.tobit` behavior) but are implemented with arithmetic only.
+    `bit.tobit` behavior). Use WoW's `bit` subset where available and
+    compiler/runtime helpers for operations WoW lacks (`rotl`, `rotr`,
+    `clz`, `ctz`, `popcnt`, arithmetic shifts, etc.).
 - **i64**: two-lane tables `{lo, hi}` whose lanes are unsigned 32-bit values in
   `[0, 4294967295]`. All i64 operations are pure-Lua helpers; tables are small
   and do not use userdata/metatables unless measured and justified. Wide

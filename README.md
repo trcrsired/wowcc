@@ -14,7 +14,8 @@ AddOns:
 - target triple `vanillalua-wow` (`--target=vanillalua-wow`);
 - browser-WebAssembly-style API: `local instance = module.instantiate(imports)`
   then `instance.exports...` (no platform/WASI APIs provided);
-- no LuaJIT `bit`, `ffi`, or `jit` dependencies;
+- uses only WoW's `bit` subset (`band`, `bor`, `bxor`, `bnot`, `lshift`,
+  `rshift`), never LuaJIT-only `bit` functions or `ffi`/`jit` dependencies;
 - no `goto` labels (Lua 5.2+), no Lua 5.3+ bitwise operators or integer
   division, no Lua 5.1-unsupported escape syntax;
 - self-contained generated Lua with no `io`, `os`, `package`, or `debug`

@@ -52,7 +52,7 @@ Planned passes:
      (no `goto`);
    - i64 two-lane lowering to helper calls;
    - bit-operation lowering to pure arithmetic helper calls or inline ops;
-   - memory lowering to paged-cell helpers;
+   - memory lowering to flat-cell helpers;
    - register/virtual-value allocation with Lua 200-local limit and spill;
    - runtime helper pruning (include only helpers used).
 4. Textual IR printer/parser for tests and `--emit-wir` debugging.

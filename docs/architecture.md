@@ -96,7 +96,7 @@ Key mapping decisions:
   rounding is explicit.
 - **No `bit` library assumption**: all bit operations are implemented in pure
   Lua arithmetic.
-- **Memory**: paged 32-bit cell storage with byte-level read/write helpers and
+- **Memory**: flat sparse 32-bit cell storage with byte-level read/write helpers and
   explicit little-endian semantics; bounds and overflow checks on every
   access.
 - **Self-contained runtime**: generated files carry only the helpers they need

@@ -15,9 +15,16 @@ end
 W.trap = __trap
 
 local function __u32(x)
+  if x < 0 then
+    if x > -__u32mod then return x + __u32mod end
+  elseif x < __u32mod then
+    return x
+  end
   return x % __u32mod
 end
 local function __i32(x)
+  if x >= -__i32sign and x < __i32sign then return x end
+  if x >= __i32sign and x < __u32mod then return x - __u32mod end
   x = x % __u32mod
   if x >= __i32sign then x = x - __u32mod end
   return x
@@ -925,36 +932,22 @@ W.trunc_sat_i64_u = __trunc_sat_i64_u
 local function __mem_len(mem)
   return mem.pages * 65536
 end
-local function __mem_cell(mem, addr)
-  local cell = math.floor(addr / 4)
-  local page = math.floor(cell / 16384)
-  local idx = cell - page * 16384
-  return page, idx
-end
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > __mem_len(mem) then __trap("out of bounds memory access") end
-  local page, idx = __mem_cell(mem, addr)
-  local pt = mem.cells[page]
-  local v = 0
-  if pt ~= nil then v = pt[idx] or 0 end
+  local v = mem.cells[math.floor(addr / 4)] or 0
   local b = addr % 4
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > __mem_len(mem) then __trap("out of bounds memory access") end
   val = __u32(val) % 256
-  local page, idx = __mem_cell(mem, addr)
-  local pt = mem.cells[page]
-  if pt == nil then
-    pt = {}
-    mem.cells[page] = pt
-  end
-  local old = pt[idx] or 0
+  local cell = math.floor(addr / 4)
+  local old = mem.cells[cell] or 0
   local b = addr % 4
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
   local nv = old - oldb * factor + val * factor
-  pt[idx] = nv % __u32mod
+  mem.cells[cell] = nv % __u32mod
 end
 local function __mem_read16(mem, addr)
   return __mem_read8(mem, addr) + __mem_read8(mem, addr + 1) * 256
@@ -967,10 +960,7 @@ end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > __mem_len(mem) then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    local page, idx = __mem_cell(mem, addr)
-    local pt = mem.cells[page]
-    if pt == nil then return 0 end
-    return pt[idx] or 0
+    return mem.cells[math.floor(addr / 4)] or 0
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -981,13 +971,7 @@ local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > __mem_len(mem) then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    local page, idx = __mem_cell(mem, addr)
-    local pt = mem.cells[page]
-    if pt == nil then
-      pt = {}
-      mem.cells[page] = pt
-    end
-    pt[idx] = val
+    mem.cells[math.floor(addr / 4)] = val
     return
   end
   __mem_write8(mem, addr, val % 256)
@@ -1224,12 +1208,18 @@ end
 local function __new_table(initial, max)
   return { cells = {}, size = initial, max = max or initial }
 end
-W.mem_read8 = __memtag_read8
-W.mem_read16 = __memtag_read16
-W.mem_read32 = __memtag_read32
-W.mem_write8 = __memtag_write8
-W.mem_write16 = __memtag_write16
-W.mem_write32 = __memtag_write32
+W.mem_read8 = __mem_read8
+W.mem_read16 = __mem_read16
+W.mem_read32 = __mem_read32
+W.mem_write8 = __mem_write8
+W.mem_write16 = __mem_write16
+W.mem_write32 = __mem_write32
+W.mem_read8_tagged = __memtag_read8
+W.mem_read16_tagged = __memtag_read16
+W.mem_read32_tagged = __memtag_read32
+W.mem_write8_tagged = __memtag_write8
+W.mem_write16_tagged = __memtag_write16
+W.mem_write32_tagged = __memtag_write32
 W.mem_grow = __mem_grow
 W.mem_init = __mem_init
 W.mem_init_range = __mem_init_range

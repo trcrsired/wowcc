@@ -1088,6 +1088,35 @@ private:
 		emit_line(line);
 	}
 
+	u32 emit_effective_address(u32 addr_reg, u64 offset) throws
+	{
+		u32 const ea{alloc_reg()};
+		str line;
+		append_reg(line, ea);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+		append_reg(line, addr_reg);
+		emit_line(line);
+		str wrap_line;
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, "if ");
+		append_reg(wrap_line, ea);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " < 0 then ");
+		append_reg(wrap_line, ea);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " = ");
+		append_reg(wrap_line, ea);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " + 4294967296 end");
+		emit_line(wrap_line);
+		if (offset != 0)
+		{
+			str off_line;
+			append_reg(off_line, ea);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(off_line)}, " = ");
+			append_reg(off_line, ea);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(off_line)}, " + ", offset);
+			emit_line(off_line);
+		}
+		return ea;
+	}
+
 	void handle_load(instr const &ins) throws
 	{
 		if (mod_.memories.size() == 0)
@@ -1096,32 +1125,28 @@ private:
 		}
 		stack_val addr;
 		pop_expect(valtype::i32, ins.src_offset, addr);
-		u32 const ea{alloc_reg()};
-		str ea_line;
-		append_reg(ea_line, ea);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(ea_line)}, " = W_u32(");
-		append_reg(ea_line, addr.reg);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(ea_line)}, ")");
-		emit_line(ea_line);
-		if (ins.offset != 0)
-		{
-			str off_line;
-			append_reg(off_line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(off_line)}, " = ");
-			append_reg(off_line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(off_line)}, " + ", static_cast<u64>(ins.offset));
-			emit_line(off_line);
-		}
+		u32 const ea{emit_effective_address(addr.reg, ins.offset)};
 		u32 const dst{alloc_reg()};
 		str line;
 		switch (ins.op)
 		{
 		case 0x28: // i32.load
 			append_reg(line, dst);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(W_mem_read32(__M, ");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_mem_read32(__M, ");
 			append_reg(line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "))");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
+		{
+			str conv;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, "if ");
+			append_reg(conv, dst);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, " >= 2147483648 then ");
+			append_reg(conv, dst);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, " = ");
+			append_reg(conv, dst);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, " - 4294967296 end");
+			emit_line(conv);
+		}
 			push_val(valtype::i32, dst);
 			break;
 		case 0x29: // i64.load
@@ -1354,22 +1379,7 @@ private:
 		pop_expect(vtype, ins.src_offset, val);
 		stack_val addr;
 		pop_expect(valtype::i32, ins.src_offset, addr);
-		u32 const ea{alloc_reg()};
-		str ea_line;
-		append_reg(ea_line, ea);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(ea_line)}, " = W_u32(");
-		append_reg(ea_line, addr.reg);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(ea_line)}, ")");
-		emit_line(ea_line);
-		if (ins.offset != 0)
-		{
-			str off_line;
-			append_reg(off_line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(off_line)}, " = ");
-			append_reg(off_line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(off_line)}, " + ", static_cast<u64>(ins.offset));
-			emit_line(off_line);
-		}
+		u32 const ea{emit_effective_address(addr.reg, ins.offset)};
 		if (vtype == valtype::i64)
 		{
 			if (ins.op == 0x37)
@@ -3613,7 +3623,7 @@ void mark_runtime_root(vec<runtime_item> const &items, vec<bool> &needed, vec<sz
 }
 
 str slice_runtime(vec<::fast_io::string_view> const &used_methods, bool root_new_memory,
-				  bool root_new_table) throws
+				  bool root_new_table, bool memtag) throws
 {
 	::fast_io::string_view const rt{wow_lua_runtime, sizeof(wow_lua_runtime) - 1};
 	sz const header_end{find_substring(rt, "local function __trap", 0)};
@@ -3649,6 +3659,15 @@ str slice_runtime(vec<::fast_io::string_view> const &used_methods, bool root_new
 	if (root_new_table)
 	{
 		mark_runtime_root(items, needed, work, "new_table");
+	}
+	if (memtag)
+	{
+		mark_runtime_root(items, needed, work, "mem_read8_tagged");
+		mark_runtime_root(items, needed, work, "mem_read16_tagged");
+		mark_runtime_root(items, needed, work, "mem_read32_tagged");
+		mark_runtime_root(items, needed, work, "mem_write8_tagged");
+		mark_runtime_root(items, needed, work, "mem_write16_tagged");
+		mark_runtime_root(items, needed, work, "mem_write32_tagged");
 	}
 	while (!work.is_empty())
 	{
@@ -3940,7 +3959,7 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 	str runtime_text;
 	if (opts.strip)
 	{
-		runtime_text = slice_runtime(used_methods, mod.imported_memory_count != 0, mod.imported_table_count != 0);
+		runtime_text = slice_runtime(used_methods, mod.imported_memory_count != 0, mod.imported_table_count != 0, opts.memtag);
 	}
 	else
 	{
@@ -3950,8 +3969,19 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 	str out;
 	::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)},
 						 "-- generated by wowcc-wasm2lua (target vanillalua-wow)\n",
-						 "local __w2l = (function()\n", runtime_text, "end)()\n\n",
-						 "local function __w2l_instantiate(__imports)\n",
+						 "local __w2l = (function()\n", runtime_text, "end)()\n");
+	if (opts.memtag)
+	{
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)},
+							 "__w2l.mem_read8 = __w2l.mem_read8_tagged\n"
+							 "__w2l.mem_read16 = __w2l.mem_read16_tagged\n"
+							 "__w2l.mem_read32 = __w2l.mem_read32_tagged\n"
+							 "__w2l.mem_write8 = __w2l.mem_write8_tagged\n"
+							 "__w2l.mem_write16 = __w2l.mem_write16_tagged\n"
+							 "__w2l.mem_write32 = __w2l.mem_write32_tagged\n");
+	}
+	::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)},
+						 "\nlocal function __w2l_instantiate(__imports)\n",
 						 "\t__imports = __imports or {}\n", aliased_body, "end\n\n",
 						 "return { instantiate = __w2l_instantiate");
 	if (!opts.strip || !mod.memories.is_empty())

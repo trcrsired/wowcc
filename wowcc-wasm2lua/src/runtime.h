@@ -931,25 +931,22 @@ W.trunc_sat_i32_u = __trunc_sat_i32_u
 W.trunc_sat_i64_s = __trunc_sat_i64_s
 W.trunc_sat_i64_u = __trunc_sat_i64_u
 
-local function __mem_len(mem)
-  return mem.pages * 65536
-end
 local function __mem_read8(mem, addr)
-  if addr < 0 or addr + 1 > __mem_len(mem) then __trap("out of bounds memory access") end
-  local v = mem.cells[__bit_rshift(addr, 2)] or 0
+  if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
+  local v = mem[__bit_rshift(addr, 2)] or 0
   local b = __bit_band(addr, 3)
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
-  if addr < 0 or addr + 1 > __mem_len(mem) then __trap("out of bounds memory access") end
+  if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   val = __u32(val) % 256
   local cell = __bit_rshift(addr, 2)
-  local old = mem.cells[cell] or 0
+  local old = mem[cell] or 0
   local b = __bit_band(addr, 3)
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
   local nv = old - oldb * factor + val * factor
-  mem.cells[cell] = nv % __u32mod
+  mem[cell] = nv % __u32mod
 end
 local function __mem_read16(mem, addr)
   return __mem_read8(mem, addr) + __mem_read8(mem, addr + 1) * 256
@@ -960,9 +957,9 @@ local function __mem_write16(mem, addr, val)
   __mem_write8(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32(mem, addr)
-  if addr < 0 or addr + 4 > __mem_len(mem) then __trap("out of bounds memory access") end
+  if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if __bit_band(addr, 3) == 0 then
-    return mem.cells[__bit_rshift(addr, 2)] or 0
+    return mem[__bit_rshift(addr, 2)] or 0
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -971,9 +968,9 @@ local function __mem_read32(mem, addr)
 end
 local function __mem_write32(mem, addr, val)
   val = __u32(val)
-  if addr < 0 or addr + 4 > __mem_len(mem) then __trap("out of bounds memory access") end
+  if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if __bit_band(addr, 3) == 0 then
-    mem.cells[__bit_rshift(addr, 2)] = val
+    mem[__bit_rshift(addr, 2)] = val
     return
   end
   __mem_write8(mem, addr, val % 256)
@@ -1132,16 +1129,16 @@ local function __memtag_hintstorez(mem, p, n, h, idx)
 end
 local function __mem_grow(mem, delta)
   delta = __u32(delta)
-  local old = mem.pages
+  local old = math.floor(mem.len / 65536)
   local mx = mem.max or 65536
   if mx > 65536 then mx = 65536 end
   if mem.tagging and mx > 4096 then mx = 4096 end
   if delta > mx - old then return -1 end
-  mem.pages = old + delta
+  mem.len = mem.len + delta * 65536
   return old
 end
 local function __mem_init(mem, offset, data)
-  if offset < 0 or offset + #data > __mem_len(mem) then __trap("out of bounds memory access") end
+  if offset < 0 or offset + #data > mem.len then __trap("out of bounds memory access") end
   for i = 1, #data do
     __mem_write8(mem, offset + i - 1, string.byte(data, i))
   end
@@ -1152,7 +1149,7 @@ local function __mem_init_range(mem, dst, data, src, n)
   n = __u32(n)
   local len = 0
   if data ~= nil then len = #data end
-  if src + n > len or dst + n > __mem_len(mem) then
+  if src + n > len or dst + n > mem.len then
     __trap("out of bounds memory access")
   end
   for i = 0, n - 1 do
@@ -1163,7 +1160,7 @@ local function __mem_fill(mem, dst, val, n)
   dst = __u32(dst)
   val = __u32(val) % 256
   n = __u32(n)
-  if dst + n > __mem_len(mem) then
+  if dst + n > mem.len then
     __trap("out of bounds memory access")
   end
   for i = 0, n - 1 do
@@ -1174,7 +1171,7 @@ local function __mem_copy(mem, dst, src, n)
   dst = __u32(dst)
   src = __u32(src)
   n = __u32(n)
-  if src + n > __mem_len(mem) or dst + n > __mem_len(mem) then
+  if src + n > mem.len or dst + n > mem.len then
     __trap("out of bounds memory access")
   end
   if dst > src and dst < src + n then
@@ -1188,7 +1185,7 @@ local function __mem_copy(mem, dst, src, n)
   end
 end
 local function __new_memory(pages, max)
-  local mem = { pages = pages, max = max or 65536, cells = {}, tags = {}, tagging = false }
+  local mem = { len = pages * 65536, max = max or 65536, tags = {}, tagging = false }
   mem.tags[0] = 7
   mem.read8 = function(addr) return __mem_read8(mem, addr) end
   mem.read16 = function(addr) return __mem_read16(mem, addr) end

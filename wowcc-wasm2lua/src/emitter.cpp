@@ -1603,7 +1603,7 @@ private:
 		append_reg(line, dst);
 		if (ins.op == 0x3F)
 		{
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(__M.pages)");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(math.floor(__M.len / 65536))");
 			emit_line(line);
 			push_val(valtype::i32, dst);
 		}

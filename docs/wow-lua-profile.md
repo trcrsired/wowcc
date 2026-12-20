@@ -144,11 +144,12 @@ speed.
 
 - WebAssembly linear memory is a byte-addressed array of pages (64 KiB each),
   little-endian, initially zeroed, with optional maximum from the memory type.
-- Representation: flat sparse table of 32-bit cells indexed by
-  `floor(addr / 4)`. Missing cells read as zero; writes allocate cells lazily
-  so growing does not require zero-filling every cell eagerly. The 64 KiB page
-  count remains the Wasm size/limit/grow unit, but host storage is not layered
-  by page.
+- Representation: one flat sparse linear-memory table with 32-bit cells at
+  numeric keys `addr >> 2`. Cell entries live directly on the memory object;
+  missing cells read as zero and writes allocate cells lazily so growing does
+  not require zero-filling every cell eagerly. Byte length is tracked in
+  `mem.len`; 64 KiB pages are only the Wasm limit/grow unit, not a storage
+  layer. Modules support only one linear memory.
 - Store raw 32-bit bit patterns in cells for all types, including f32/f64:
   - `write32` stores a 32-bit cell; `read32` returns it.
   - f32 store converts the Lua number to b32 bits, then writes a cell; f32
@@ -186,8 +187,8 @@ local result = instance.exports.add(2, 3)
   `start` function if present.
 - Returns `{ exports = ... }`; exported functions are callable as
   `instance.exports.name(...)`, multi-value returns follow normal Lua
-  multiple-return semantics. Exported memories are memory objects with
-  `pages`, `read8/16/32`, `write8/16/32`, `read_bytes`, `write_bytes`, and
+  multiple-return semantics. Exported memories are flat memory objects with
+  `len`, `read8/16/32`, `write8/16/32`, `read_bytes`, `write_bytes`, and
   `grow`. Exported tables expose their `cells`/`size`; exported globals are
   proxy objects whose `.value` reads/writes the global (immutable globals
   reject writes).

@@ -61,6 +61,15 @@ Available basics include Lua 5.1 `math` (`floor`, `ceil`, `abs`, `min`, `max`,
 `string.format` `%q` edge cases or locale-dependent formatting for numeric
 semantics.
 
+## Observed WoW PTR environment
+
+[`wow-lua-runtime.md`](wow-lua-runtime.md) records a live `/wowccbench dump`
+capture from WoW PTR: 8 `bit` operations (`arshift`, `band`, `bnot`, `bor`,
+`bxor`, `lshift`, `mod`, `rshift`) returning unsigned 32-bit numbers, 40
+`math` keys including Blizzard extensions, and per-call timing baselines.
+Generated code still targets the documented common subset unless a target
+profile explicitly allows retail/PTR-only extensions.
+
 ## Number representation
 
 Lua 5.1 numbers are doubles, and WoW Lua does not provide a distinct integer

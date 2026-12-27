@@ -67,6 +67,10 @@ they do not touch forbidden globals. If `lua5.1` is unavailable on the
 development machine, CMake should skip execution tests with a clear
 message while still running C++/lint/golden tests; CI should provide Lua 5.1.
 
+The `WowccBench` AddOn provides `/wowccbench dump` to inspect the live WoW
+`bit`/`math` surface and per-call timings; see
+[`wow-lua-runtime.md`](wow-lua-runtime.md) for a captured PTR result.
+
 ## Running
 
 ```sh

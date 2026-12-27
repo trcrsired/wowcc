@@ -52,6 +52,7 @@ planned. `wasm2lua` is the first implemented tool.
 - [`docs/architecture.md`](docs/architecture.md) — repository and compiler architecture
 - [`docs/cli.md`](docs/cli.md) — multicall driver and command contracts
 - [`docs/wow-lua-profile.md`](docs/wow-lua-profile.md) — Lua 5.1 / WoW AddOn target profile
+- [`docs/wow-lua-runtime.md`](docs/wow-lua-runtime.md) — captured WoW PTR `bit`/`math` capability and timing dump
 - [`docs/wasm2lua.md`](docs/wasm2lua.md) — wasm2lua translation design
 - [`docs/ir.md`](docs/ir.md) — planned MLIR-style IR
 - [`docs/build.md`](docs/build.md) — building with CMake and the herbceptions toolchain

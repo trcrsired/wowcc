@@ -4,4 +4,5 @@
 ## Author: wowcc
 ## Version: 0.1.0
 
-HelloCpp.lua
+HelloCppModule.lua
+HelloCppWrapper.lua

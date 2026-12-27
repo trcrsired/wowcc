@@ -1,3 +1,5 @@
+local addon_name, ns = ...
+
 local function bytes_to_string(mem, addr, len)
 	local bytes = mem.read_bytes(addr, len)
 	local chars = {}
@@ -10,7 +12,8 @@ end
 local function run_self_test()
 	local results = {}
 	local ok, err = pcall(function()
-		local module = __hellocpp_module
+		local module = ns.wasm2lua and ns.wasm2lua.HelloCpp
+		assert(module, "HelloCppModule.lua did not register ns.wasm2lua.HelloCpp")
 		local instance = module.instantiate({})
 		local e = instance.exports
 		local mem = e.memory

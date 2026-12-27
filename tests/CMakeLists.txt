@@ -19,6 +19,7 @@ set(WOWCC_TEST_FIXTURES
 	memtag_ops
 	memtag
 	memtag_globals
+	simd
 )
 
 set(_compile_tests)

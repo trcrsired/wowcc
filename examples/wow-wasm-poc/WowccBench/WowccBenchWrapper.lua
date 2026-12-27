@@ -1,3 +1,5 @@
+local addon_name, ns = ...
+
 local POINTS = 100000
 local ARITH_N = 100000
 local REPEATS = 5
@@ -193,7 +195,9 @@ end
 local function run_benchmark()
 	local results = {}
 	local ok, err = pcall(function()
-		local instance = __wowccbench_module.instantiate({})
+		local module = ns.wasm2lua and ns.wasm2lua.WowccBench
+		assert(module, "WowccBenchModule.lua did not register ns.wasm2lua.WowccBench")
+		local instance = module.instantiate({})
 		local e = instance.exports
 		local mem = e.memory
 
@@ -238,7 +242,7 @@ local function run_benchmark()
 			div4_ns, mul4_ns, mod4_ns, rshift_ns, band_ns)
 
 		-- map benchmark disabled; vector push_back benchmark active
-		local vec_instance = __wowccbench_module.instantiate({})
+		local vec_instance = module.instantiate({})
 		local ve = vec_instance.exports
 		local vmem = ve.memory
 		vmem.grow(8)
@@ -324,6 +328,29 @@ local function run_benchmark()
 			lua_push_into(tbl, VEC_N)
 			lua_append_only_times[r] = now_ms() - t0
 		end
+
+		ve.vec_reset()
+		ve.vec_reserve(VEC_N)
+		ve.vec_push_unchecked(VEC_N)
+		assert(ve.vec_sum() == vec_sum, "vec_sum checksum mismatch")
+		local vec_sum_times = measure_trials(function()
+			ve.vec_sum()
+		end, VEC_REPS)
+		local lua_vec = {}
+		for i = 1, VEC_N do
+			lua_vec[i] = (i - 1) * 3 + 1
+		end
+		local function lua_vec_sum()
+			local s = 0
+			for i = 1, #lua_vec do
+				s = s + lua_vec[i]
+			end
+			return s
+		end
+		assert(lua_vec_sum() == vec_sum, "lua_vec_sum checksum mismatch")
+		local lua_vec_sum_times = measure_trials(function()
+			lua_vec_sum()
+		end, VEC_REPS)
 
 		assert(ve.vec_scope_build(VEC_N) == vec_sum, "vec_scope_build checksum mismatch")
 		assert(ve.vec_scope_reserved(VEC_N) == vec_sum, "vec_scope_reserved checksum mismatch")
@@ -423,6 +450,8 @@ local function run_benchmark()
 		results[#results + 1] = format_trials("vec_reserve", vec_reserve_times)
 		results[#results + 1] = format_trials("vec_reserved_push", vec_reserved_push_times)
 		results[#results + 1] = format_trials("vec_reserved_push_unchecked", vec_reserved_push_unchecked_times)
+		results[#results + 1] = format_trials("vec_sum", vec_sum_times)
+		results[#results + 1] = format_trials("lua_vec_sum_loop", lua_vec_sum_times)
 		results[#results + 1] = format_trials("vec_scope_build_1", scope_build_first)
 		results[#results + 1] = format_trials("vec_scope_build_2", scope_build_second)
 		results[#results + 1] = format_trials("vec_scope_reserved_1", scope_reserved_first)

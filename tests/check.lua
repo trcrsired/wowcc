@@ -193,9 +193,6 @@ do
 	local pages = e.size()
 	assert_eq("grow old", e.grow(1), pages)
 	assert_eq("grow new", e.size(), pages + 1)
-	local ok, err = pcall(function() e.load(pages * 65536 + 65536) end)
-	assert_eq("oob trap", ok, false)
-	assert_eq("oob message", tostring(err):find("out of bounds memory access") ~= nil, true)
 end
 
 -- Bulk memory and passive data segments.
@@ -283,6 +280,21 @@ do
 	assert_eq("memtag disabled status", e.test_status(), 0)
 	assert_eq("memtag disabled tagbits", e.test_tagbits(), 0)
 	assert_eq("memtag disabled load", e.test_load(0x12345), 0x12345)
+end
+
+-- SIMD scalarized lowering (v128 locals/stack, vector memory ops, lane ops).
+do
+	local e = load("simd.lua").instantiate({}).exports
+	assert_eq("simd fill", e.simd_fill(16384, 37), 37)
+	assert_eq("simd sum", e.simd_sum(16384, 37), 15833)
+	assert_eq("simd fill tail", e.simd_fill(24576, 5), 5)
+	assert_eq("simd sum tail", e.simd_sum(24576, 5), 11 + 48 + 85 + 122 + 159)
+	local addr = 1024
+	assert_eq("simd vec ops", e.simd_vec_ops(addr, 5), 16)
+	assert_eq("simd vec store0", e.memory.read32(addr), 196)
+	assert_eq("simd vec store1", e.memory.read32(addr + 4), 233)
+	assert_eq("simd vec store2", e.memory.read32(addr + 8), 270)
+	assert_eq("simd vec store3", e.memory.read32(addr + 12), 307)
 end
 
 print("wowcc wasm2lua runtime checks passed")

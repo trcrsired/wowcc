@@ -7,8 +7,12 @@ exists, CMake is canonical.
 ## Requirements
 
 - CMake >= 3.25 and Ninja (recommended).
-- Clang++ with C++26 and Herbceptions support (`-fherbceptions`). This
-  workspace uses the herbceptions Clang fork under
+- Clang++ with C++26 and Herbceptions support (`-fherbceptions`). Download the
+  latest compiler release from
+  [trcrsired/llvm-releases releases](https://github.com/trcrsired/llvm-releases/releases).
+  On Windows MSVC, use the sysroot from
+  [trcrsired/windows-msvc-sysroot](https://github.com/trcrsired/windows-msvc-sysroot).
+  This workspace uses the herbceptions Clang fork under
   `$HOME/toolchains_build/llvm-project`; the helper config is
   `$HOME/herbcfgs/x86_64-linux-gnu-libcxx.cfg`.
 - fast_io at `$HOME/libraries/fast_io` (include directory

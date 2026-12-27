@@ -17,6 +17,7 @@ void print_usage(::fast_io::cstring_view program) throws
 						 " [options] <input.wasm>\n"
 						 "Options:\n"
 						 "  --target=vanillalua-wow   select the Lua 5.1/WoW target (default)\n"
+						 "  --wow-namespace=<path>    emit a WoW AddOn module that exports via ns.<path>\n"
 						 "  -o <file>                 write generated Lua to <file> (default: stdout)\n"
 						 "  -O...                     accepted and ignored for now\n"
 						 "  --check                   parse and validate only\n"
@@ -63,6 +64,7 @@ int tool_main(::fast_io::cstring_view program,
 	bool end_options{};
 	str target;
 	target.assign("vanillalua-wow");
+	str wow_namespace;
 
 	for (sz i{}, n{args.size()}; i != n; ++i)
 	{
@@ -101,6 +103,22 @@ int tool_main(::fast_io::cstring_view program,
 			}
 			++i;
 			target.assign(::fast_io::string_view{args[i]});
+			continue;
+		}
+		if (!end_options && arg.starts_with("--wow-namespace="))
+		{
+			wow_namespace.assign(arg.subview(16));
+			continue;
+		}
+		if (!end_options && arg == "--wow-namespace")
+		{
+			if (i + 1 >= args.size())
+			{
+				::fast_io::io::perr(program, ": error: --wow-namespace requires an argument\n");
+				return 2;
+			}
+			++i;
+			wow_namespace.assign(::fast_io::string_view{args[i]});
 			continue;
 		}
 		if (!end_options && (arg == "-o" || arg == "--output"))
@@ -171,6 +189,54 @@ int tool_main(::fast_io::cstring_view program,
 							"' (expected vanillalua-wow)\n");
 		return 2;
 	}
+	if (!wow_namespace.is_empty())
+	{
+		bool valid{true};
+		bool at_start{true};
+		for (sz i{}, n{wow_namespace.size()}; i != n; ++i)
+		{
+			unsigned char const c{static_cast<unsigned char>(wow_namespace[i])};
+			bool const alpha{(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'};
+			bool const digit{c >= '0' && c <= '9'};
+			if (c == '.')
+			{
+				if (at_start)
+				{
+					valid = false;
+					break;
+				}
+				at_start = true;
+			}
+			else if (at_start)
+			{
+				if (!alpha)
+				{
+					valid = false;
+					break;
+				}
+				at_start = false;
+			}
+			else if (!(alpha || digit))
+			{
+				valid = false;
+				break;
+			}
+		}
+		if (at_start)
+		{
+			valid = false;
+		}
+		if (!valid)
+		{
+			::fast_io::io::perrln(program, ": error: --wow-namespace must be a dot-separated Lua identifier path");
+			return 2;
+		}
+		if (!::fast_io::string_view{wow_namespace.c_str(), wow_namespace.size()}.starts_with("wasm2lua."))
+		{
+			::fast_io::io::perrln(program, ": error: --wow-namespace must start with 'wasm2lua.' (for example wasm2lua.HelloCpp)");
+			return 2;
+		}
+	}
 	if (!have_input)
 	{
 		::fast_io::io::perr(program, ": error: missing input file\n");
@@ -199,6 +265,7 @@ int tool_main(::fast_io::cstring_view program,
 		opts.strip = strip;
 		opts.memtag = memtag;
 		opts.no_bounds_check = no_bounds_check;
+		opts.wow_namespace = wow_namespace;
 		str lua{emit_lua(mod, input_path, opts)};
 		write_all_text(output_path, lua);
 		return 0;

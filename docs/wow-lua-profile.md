@@ -47,7 +47,10 @@ Generated modules must not touch:
 - `io`, `os`, `package`, `debug`, `arg`, `require` for runtime libraries;
 - `dofile`, `loadfile`, `load`, `loadstring` for runtime code generation;
 - `_G` (no global pollution); generated code runs in a local scope and
-  returns its module table;
+  returns its module table by default, or with `--wow-namespace=<path>`
+  assigns it to the WoW AddOn `ns` namespace (recommended:
+  `ns.wasm2lua.<Name>`, leaving `ns.wasm` reserved for future Blizzard native
+  WebAssembly support);
 - WoW-specific APIs (CreateFrame, C_* namespaces, etc.) inside generated
   runtime helpers. AddOn bindings belong to import functions supplied by the
   host.
@@ -166,12 +169,13 @@ speed.
   - This keeps integer and floating-point memory aliasing exact without the
     old wasm2lua `_fp_map` fast path. A later optimization may cache floats
     while preserving aliasing invalidation.
-- Every load/store checks address validity (`addr + size <= mem_len`, with
-  WebAssembly u32 overflow handling) and traps cleanly on violation.
+- Linear-memory accesses are unchecked for speed: out-of-bounds accesses are
+  undefined behavior (UB), not traps. Misaligned accesses use the byte helper
+  path unless `-fno-bounds-check` is given (direct cell access UB).
 - `memory.grow` returns the old page count or `-1` on failure/maximum
   violation; new pages are zero.
 - Data segments are applied during module initialization at their constant or
-  imported-global-based offsets, with bounds checks.
+  imported-global-based offsets without bounds checks (OOB is UB).
 
 ## Module interface (browser-style API)
 
@@ -206,8 +210,15 @@ local result = instance.exports.add(2, 3)
   assigned to `_G`. No platform APIs (WASI, WoW APIs, `io`/`os`/`package`/
   `debug`) are provided by generated code; user imports supply any host
   behavior.
-- Trap errors are Lua errors with a clear message (e.g.
-  `wasm trap: out of bounds memory access`). The chunk ignores AddOn loader
+- For WoW AddOns, emit the generated module as its own Lua file listed in the
+  `.toc` before the wrapper and pass `--wow-namespace=wasm2lua.<Name>` (for
+  example `wasm2lua.HelloCpp`). The module file receives
+  `local addon_name, ns = ...` from the WoW loader and registers itself as
+  `ns.wasm2lua.<Name>`. Wrapper files consume `ns.wasm2lua.<Name>` instead of
+  inlining the generated chunk inside an IIFE. Do not use `ns.wasm`; that
+  namespace is reserved for Blizzard future native WebAssembly support.
+- Trap errors are Lua errors with a clear message (e.g. `wasm trap: unreachable`).
+  Linear-memory OOB is UB and does not trap. The chunk ignores AddOn loader
   varargs (`...`) and does not perform host I/O itself.
 - Calling `instantiate` multiple times produces independent instances; host
   import functions receive raw Lua values in the Wasm representation
@@ -221,6 +232,12 @@ covered by tests:
 - sections: type, import, function, table, memory, global, export, start,
   element, code, data, data count, custom;
 - value types i32, i64, f32, f64; all MVP numeric/control/memory/variable ops;
+- scalarized WebAssembly SIMD subset for `-msimd128` toolchains: `v128`
+  locals/stack values flattened to four unsigned 32-bit lanes, `v128.const`,
+  `v128.load`/`v128.store`, lane-wise `i32x4` add/sub/mul/neg/shifts/splat/
+  replace/extract, `i32x4` bitmask/all-true, `v128` bitwise/bitselect/any-true,
+  and `i8x16.shuffle` (with a fast path for common 32-bit lane permutations);
+  function parameters/results and globals of type `v128` are still rejected;
 - `call_indirect` with type checks and null/trap behavior;
 - multi-value function/block results;
 - sign-extension operators (`i32.extend8_s` ... `i64.extend32_s`);
@@ -234,6 +251,7 @@ covered by tests:
   software shadow tags and pointer tag checks enabled by `-fsanitize=memtag`;
 - one memory (multi-memory rejected cleanly), one table in the current MVP
   shape;
-- reject with diagnostic: SIMD (`v128`), threads/atomics/shared memory, GC,
-  typed function references, exception handling, memory64, multiple memories,
-  table bulk/reference proposals, and unknown/unsupported sections/opcodes.
+- reject with diagnostic: unsupported SIMD opcodes/function signatures,
+  threads/atomics/shared memory, GC, typed function references, exception
+  handling, memory64, multiple memories, table bulk/reference proposals, and
+  unknown/unsupported sections/opcodes.

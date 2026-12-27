@@ -1,0 +1,8 @@
+## Interface: 120200, 120107
+## Title: HelloWorld
+## Notes: C++ fast_io print to WASI fd_write, compiled to WebAssembly and run in WoW Lua
+## Author: wowcc
+## Version: 0.1.0
+
+HelloWorldModule.lua
+HelloWorldWrapper.lua

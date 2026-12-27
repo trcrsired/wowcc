@@ -61,6 +61,12 @@ planned. `wasm2lua` is the first implemented tool.
 
 ## Build
 
+Building requires the latest LLVM/Clang from
+[trcrsired/llvm-releases releases](https://github.com/trcrsired/llvm-releases/releases)
+(with Herbceptions support) and, on Windows MSVC, the sysroot from
+[trcrsired/windows-msvc-sysroot](https://github.com/trcrsired/windows-msvc-sysroot).
+fast_io is also required at `$HOME/libraries/fast_io`.
+
 CMake is the current build system; a dedicated `wowcc-build` driver will come
 later. See [`docs/build.md`](docs/build.md).
 

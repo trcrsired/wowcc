@@ -1,9 +1,11 @@
 # WoW WebAssembly proof-of-concept AddOns
 
-This directory contains two WoW AddOns used as a proof of concept:
+This directory contains three WoW AddOns used as a proof of concept:
 
 1. `HelloCpp` — minimal C++ → WebAssembly → pure Lua 5.1 AddOn.
-2. `WowccBench` — C++/fast_io workloads and Lua baselines, including
+2. `HelloWorld` — C++ `fast_io::io::print(fast_io::out(), ...)` routed through
+   a host-implemented WASI `fd_write` syscall and printed to the chat frame.
+3. `WowccBench` — C++/fast_io workloads and Lua baselines, including
    linear-memory, container, and Lua-table GC benchmarks.
 
 The goal is to show that existing C/C++/WebAssembly code can run inside the
@@ -27,17 +29,22 @@ examples/wow-wasm-poc/
     HelloCpp.cpp
     HelloCpp.toc
     HelloCpp.wasm              # generated wasm32-wasip1 module
-    HelloCppModule.lua         # raw wowcc --wasm2lua output
-    HelloCppWrapper.lua        # WoW UI/event wrapper
-    HelloCpp.lua               # combined AddOn loaded by WoW
+    HelloCppModule.lua         # generated module, exports ns.wasm2lua.HelloCpp
+    HelloCppWrapper.lua        # WoW UI/event wrapper, consumes ns.wasm2lua.HelloCpp
+    rebuild.sh
+  HelloWorld/
+    HelloWorld.cpp
+    HelloWorld.toc
+    HelloWorld.wasm            # imports wasi_snapshot_preview1.fd_write
+    HelloWorldModule.lua       # generated module, exports ns.wasm2lua.HelloWorld
+    HelloWorldWrapper.lua      # implements fd_write and prints stdout to chat
     rebuild.sh
   WowccBench/
     WowccBench.cpp
     WowccBench.toc
     WowccBench.wasm            # generated wasm32-wasip1 module
-    WowccBenchModule.lua       # raw wowcc --wasm2lua output
-    WowccBenchWrapper.lua      # WoW UI/event/benchmark wrapper
-    WowccBench.lua             # combined AddOn loaded by WoW
+    WowccBenchModule.lua       # generated module, exports ns.wasm2lua.WowccBench
+    WowccBenchWrapper.lua      # WoW UI/event/benchmark wrapper, consumes ns.wasm2lua.WowccBench
     rebuild.sh
 ```
 
@@ -46,7 +53,7 @@ copied directly into a WoW client without rebuilding.
 
 ## Install and run
 
-Copy `HelloCpp/` and `WowccBench/` into:
+Copy `HelloCpp/`, `HelloWorld/`, and `WowccBench/` into:
 
 ```text
 World of Warcraft/_ptr_/Interface/AddOns/
@@ -57,16 +64,33 @@ Then in WoW PTR:
 1. `/reload`
 2. Enable `HelloCpp` and `WowccBench` if not already enabled.
 3. Run `/hellocpp` to show the C++ hello test.
-4. Run `/wowccbench` or click **Relaunch Benchmark** in the bridge window.
-5. Run `/wowccbench dump` for the live WoW `bit`/`math` capability dump.
+4. Run `/helloworld` to call C++ `fast_io` print via WASI `fd_write`; the wrapper
+   prints the captured stdout to the chat frame.
+5. Run `/wowccbench` or click **Relaunch Benchmark** in the bridge window.
+6. Run `/wowccbench dump` for the live WoW `bit`/`math` capability dump.
 
 Both UIs are movable and show copyable text in a multiline `EditBox`. No
 work runs at login/reload; the benchmark UI is only created when requested.
 
 ## How it was built
 
+To rebuild these examples, download the latest compiler from
+[trcrsired/llvm-releases releases](https://github.com/trcrsired/llvm-releases/releases);
+on Windows MSVC, the required sysroot is
+[trcrsired/windows-msvc-sysroot](https://github.com/trcrsired/windows-msvc-sysroot).
+
+- `HelloWorld` exports the WASI entrypoint `_start()` and uses `::fast_io::io::print(::fast_io::out(), "Hello World\n")`;
+  the wasm module imports only `wasi_snapshot_preview1.fd_write`, and
+  `HelloWorldWrapper.lua` implements that syscall against the module's linear
+  memory and forwards the bytes to the WoW chat frame
 - C++ compiled with Clang to `wasm32-wasip1` (`wasm32-wasip1-noeh-nomtg.cfg`)
+- Compiled with `-msimd128`; `wowcc` scalarizes the generated `v128` code to
+  direct 32-bit lane/memory operations (no native SIMD)
 - Translated to pure Lua 5.1 with `wowcc --wasm2lua --target=vanillalua-wow`
+- Each generated module is emitted as its own TOC-loaded Lua file with
+  `--wow-namespace=wasm2lua.<Name>` and registers on `ns.wasm2lua.<Name>`; the
+  wrapper files consume `ns.wasm2lua.<Name>` (the `ns.wasm` name is reserved
+  for future Blizzard WebAssembly support)
 - Memory tagging disabled (`-fno-sanitize=memtag`)
 - Runtime stripped/minified with `-s` for the AddOn artifacts
 - `WowccBench` is built with `-fno-bounds-check` to measure the optimistic
@@ -87,20 +111,21 @@ Environment: WoW PTR client, Interface `120200, 120107`, Lua 5.1, no `bit32`,
 
 | Benchmark | Generated wasm→Lua | Handwritten Lua | Slowdown |
 |---|---:|---:|---:|
-| `inner_product` (100k u32 memory loads) | 215.8 ns/point | 36.9 ns/point | **5.85×** |
-| `arith_loop` (100k LCG/xor-shift updates) | 445.0 ns/iter | 445.8 ns/iter | **1.00×** |
+| `inner_product` (100k u32 memory loads) | 145.0 ns/point | 37.9 ns/point | **3.83×** |
+| `arith_loop` (100k LCG/xor-shift updates) | 447.1 ns/iter | 452.9 ns/iter | **0.99×** |
 
 Linear memory after the inner-product run:
 
 ```text
 memory: wasm=589824 bytes (9 pages), cells=147456
+results: sum=51147856 arith=-817492894
 ```
 
 ### Memory indexing arithmetic microbenchmark
 
 ```text
-index_ops: div4=28.2 ns, mul4=26.6 ns, mod4=27.3 ns,
-           bit.rshift=125.1 ns, bit.band=139.4 ns
+index_ops: div4=28.0 ns, mul4=31.5 ns, mod4=27.6 ns,
+           bit.rshift=128.3 ns, bit.band=127.2 ns
 ```
 
 WoW's `bit.*` functions are C function calls; inline Lua arithmetic is much
@@ -110,19 +135,21 @@ faster than `bit.band`/`bit.rshift` for simple alignment/index math.
 
 | Step | Generated wasm→Lua | Lua table baseline |
 |---|---:|---:|
-| unreserved `push_back` | 89.064 ms | — |
-| `reserve(4096)` allocation | 11.237 ms | — |
-| reserved `push_back` | 4.471 ms | — |
-| reserved `push_back_unchecked` | 1.631 ms | — |
-| Lua table create + append | — | 0.536 ms |
-| Lua table append only | — | 0.529 ms |
+| unreserved `push_back` | 7.026 ms | — |
+| `reserve(4096)` allocation | 0.232 ms | — |
+| reserved `push_back` | 4.485 ms | — |
+| reserved `push_back_unchecked` | 1.293 ms | — |
+| Lua table create + append | — | 0.447 ms |
+| Lua table append only | — | 0.447 ms |
+
+Vector range-for sum: **0.578 ms** vs Lua table sum loop **0.177 ms** (~**3.3×** slower).
 
 Scoped local vector tests with destructor between runs:
 
 | Test | First run | Second run |
 |---|---:|---:|
-| `vec_scope_build` (unreserved + destructor) | 89.464 ms | 89.347 ms |
-| `vec_scope_reserved` (reserve + unchecked + destructor) | 15.956 ms | 14.104 ms |
+| `vec_scope_build` (unreserved + destructor) | 5.713 ms | 5.794 ms |
+| `vec_scope_reserved` (reserve + unchecked + destructor) | 1.540 ms | 1.547 ms |
 
 Vector memory:
 
@@ -134,11 +161,11 @@ memory_vec: wasm=720896 bytes (11 pages), cells=180224
 
 | Step | Generated wasm→Lua | Lua table baseline | Slowdown |
 |---|---:|---:|---:|
-| `deque_scope` push + destructor, first run | 5.118 ms | — | — |
-| `deque_scope` push + destructor, second run | 4.979 ms | — | — |
-| `push_back` 0..N-1 | 5.003 ms | 0.406 ms | **~12.3×** |
-| range-for sum loop | 2.789 ms | 0.190 ms | **~14.7×** |
-| combined simple test | 7.792 ms | 0.596 ms | **~13.1×** |
+| `deque_scope` push + destructor, first run | 3.908 ms | — | — |
+| `deque_scope` push + destructor, second run | 3.911 ms | — | — |
+| `push_back` 0..N-1 | 3.997 ms | 0.336 ms | **~11.9×** |
+| range-for sum loop | 2.209 ms | 0.152 ms | **~14.5×** |
+| combined simple test | 6.206 ms | 0.488 ms | **~12.7×** |
 
 Checksum result for the simple test: `sum=8386560`.
 
@@ -149,8 +176,8 @@ tables:
 
 | Variant | Median | Min | Max | Max/median |
 |---|---:|---:|---:|---:|
-| Lua table churn | 74.367 ms | 61.301 ms | 105.204 ms | 1.41× |
-| wasm churn, no Lua tables | 52.707 ms | 43.971 ms | 53.509 ms | 1.02× |
+| Lua table churn | 81.874 ms | 63.769 ms | 101.248 ms | 1.24× |
+| wasm churn, no Lua tables | 37.396 ms | 36.899 ms | 41.344 ms | 1.11× |
 
 The Lua table version shows large GC pause spikes while the wasm/no-table
 loop stays flat. Note that the wasm translation itself still uses the dense
@@ -168,9 +195,10 @@ table churn, not against native machine code.
    handling.
 3. **Allocator overhead**: fast_io's default `native_global_allocator` maps to
    wasi-libc `c_malloc_allocator`, which pulls in translated `dlmalloc`
-   (`malloc`, `free`, `dlfree`, `prepend_alloc`, `sbrk`). One 16 KB
-   `vector::reserve` costs about 11 ms in WoW, dominating reserved vector
-   tests. A custom freestanding allocator is required for better results.
+   (`malloc`, `free`, `dlfree`, `prepend_alloc`, `sbrk`). Unchecked memory
+   and bulk-memory fast paths reduced one 16 KB `vector::reserve` from ~11 ms
+   to ~0.23 ms, but allocation and zero-fill still dominate reserved vector
+   tests; a custom freestanding allocator is required for further gains.
 4. **Lua tables are native C in WoW**: Lua table indexing, resizing, and
    numeric iteration are implemented directly in the host VM and remain much
    faster than generated C++ container code.

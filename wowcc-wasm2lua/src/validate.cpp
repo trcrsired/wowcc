@@ -85,10 +85,33 @@ void validate_module(wasm_module const &mod, str const &filename) throws
 	{
 		check_limits(mod.memories[i].lim, 65536ull, 0);
 	}
+	// v128 is currently supported as a scalarized local/stack value only.
+	for (sz i{}, n{mod.types.size()}; i != n; ++i)
+	{
+		functype const &ft{mod.types[i]};
+		for (valtype t : ft.params)
+		{
+			if (t == valtype::v128)
+			{
+				fail_msg("v128 function parameters are not supported", 0);
+			}
+		}
+		for (valtype t : ft.results)
+		{
+			if (t == valtype::v128)
+			{
+				fail_msg("v128 function results are not supported", 0);
+			}
+		}
+	}
 	// Globals.
 	for (sz i{}, n{mod.globals.size()}; i != n; ++i)
 	{
 		global_desc const &g{mod.globals[i]};
+		if (g.type == valtype::v128)
+		{
+			fail_msg("v128 globals are not supported", 0);
+		}
 		if (!g.imported)
 		{
 			valtype const t{const_expr_type(mod, g.init, 0)};

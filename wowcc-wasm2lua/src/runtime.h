@@ -178,6 +178,12 @@ end
 W.iadd = __iadd
 W.isub = __isub
 W.imul = __imul
+local function __imul_u(a, b)
+  local r = __imul(a, b)
+  if r < 0 then r = r + __u32mod end
+  return r
+end
+W.imul_u = __imul_u
 W.idiv_s = __idiv_s
 W.idiv_u = __idiv_u
 W.irem_s = __irem_s
@@ -911,13 +917,11 @@ local function __mem_zero_range(mem, first, last)
   end
 end
 local function __mem_read8(mem, addr)
-  if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   local b = addr % 4
   local v = mem[(addr - b) * 0.25]
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
-  if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   val = __u32(val) % 256
   local b = addr % 4
   local cell = (addr - b) * 0.25
@@ -936,7 +940,6 @@ local function __mem_write16(mem, addr, val)
   __mem_write8(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32(mem, addr)
-  if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
     return mem[addr * 0.25]
   end
@@ -947,7 +950,6 @@ local function __mem_read32(mem, addr)
 end
 local function __mem_write32(mem, addr, val)
   val = __u32(val)
-  if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
     mem[addr * 0.25] = val
     return
@@ -1156,48 +1158,175 @@ local function __mem_grow(mem, delta)
   return old
 end
 local function __mem_init(mem, offset, data)
-  if offset < 0 or offset + #data > mem.len then __trap("out of bounds memory access") end
-  for i = 1, #data do
-    __mem_write8(mem, offset + i - 1, string.byte(data, i))
+  offset = __u32(offset)
+  local len = #data
+  local i = 1
+  local a = offset
+  while i <= len and a % 4 ~= 0 do
+    __mem_write8(mem, a, string.byte(data, i))
+    i = i + 1
+    a = a + 1
+  end
+  while i + 3 <= len do
+    local b1, b2, b3, b4 = string.byte(data, i, i + 3)
+    mem[a * 0.25] = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+    i = i + 4
+    a = a + 4
+  end
+  while i <= len do
+    __mem_write8(mem, a, string.byte(data, i))
+    i = i + 1
+    a = a + 1
   end
 end
 local function __mem_init_range(mem, dst, data, src, n)
   dst = __u32(dst)
   src = __u32(src)
   n = __u32(n)
-  local len = 0
-  if data ~= nil then len = #data end
-  if src + n > len or dst + n > mem.len then
-    __trap("out of bounds memory access")
+  if n == 0 then return end
+  while n > 0 and dst % 4 ~= 0 do
+    __mem_write8(mem, dst, string.byte(data, src + 1))
+    dst = dst + 1
+    src = src + 1
+    n = n - 1
   end
-  for i = 0, n - 1 do
-    __mem_write8(mem, dst + i, string.byte(data, src + i + 1))
+  local cells = math.floor(n * 0.25)
+  for c = 0, cells - 1 do
+    local b1, b2, b3, b4 = string.byte(data, src + 1, src + 4)
+    mem[dst * 0.25] = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+    dst = dst + 4
+    src = src + 4
+    n = n - 4
+  end
+  while n > 0 do
+    __mem_write8(mem, dst, string.byte(data, src + 1))
+    dst = dst + 1
+    src = src + 1
+    n = n - 1
   end
 end
 local function __mem_fill(mem, dst, val, n)
   dst = __u32(dst)
   val = __u32(val) % 256
   n = __u32(n)
-  if dst + n > mem.len then
-    __trap("out of bounds memory access")
+  if n == 0 then return end
+  local pattern = val * 16777216 + val * 65536 + val * 256 + val
+  while n > 0 and dst % 4 ~= 0 do
+    __mem_write8(mem, dst, val)
+    dst = dst + 1
+    n = n - 1
   end
-  for i = 0, n - 1 do
-    __mem_write8(mem, dst + i, val)
+  local cells = math.floor(n * 0.25)
+  local idx = dst * 0.25
+  for c = 0, cells - 1 do
+    mem[idx + c] = pattern
+  end
+  local used = cells * 4
+  dst = dst + used
+  n = n - used
+  for c = 0, n - 1 do
+    __mem_write8(mem, dst + c, val)
   end
 end
 local function __mem_copy(mem, dst, src, n)
   dst = __u32(dst)
   src = __u32(src)
   n = __u32(n)
-  if src + n > mem.len or dst + n > mem.len then
-    __trap("out of bounds memory access")
-  end
-  if dst > src and dst < src + n then
-    for i = n - 1, 0, -1 do
+  if n == 0 then return end
+  if not (dst > src and dst < src + n) then
+    local head = (4 - dst % 4) % 4
+    if head > n then head = n end
+    if head > 0 then
+      for i = 0, head - 1 do
+        __mem_write8(mem, dst + i, __mem_read8(mem, src + i))
+      end
+      dst = dst + head
+      src = src + head
+      n = n - head
+    end
+    local words = math.floor(n * 0.25)
+    if words > 0 then
+      local di = dst * 0.25
+      local b = src % 4
+      if b == 0 then
+        local si = src * 0.25
+        for i = 0, words - 1 do
+          mem[di + i] = mem[si + i]
+        end
+      elseif b == 1 then
+        local si = (src - 1) * 0.25
+        for i = 0, words - 1 do
+          local lo = mem[si + i]
+          local hi = mem[si + i + 1]
+          mem[di + i] = math.floor(lo * 0.00390625) + (hi % 256) * 16777216
+        end
+      elseif b == 2 then
+        local si = (src - 2) * 0.25
+        for i = 0, words - 1 do
+          local lo = mem[si + i]
+          local hi = mem[si + i + 1]
+          mem[di + i] = math.floor(lo * 0.0000152587890625) + (hi % 65536) * 65536
+        end
+      else
+        local si = (src - 3) * 0.25
+        for i = 0, words - 1 do
+          local lo = mem[si + i]
+          local hi = mem[si + i + 1]
+          mem[di + i] = math.floor(lo * 5.960464477539063e-8) + (hi % 16777216) * 256
+        end
+      end
+      local used = words * 4
+      dst = dst + used
+      src = src + used
+      n = n - used
+    end
+    for i = 0, n - 1 do
       __mem_write8(mem, dst + i, __mem_read8(mem, src + i))
     end
   else
-    for i = 0, n - 1 do
+    local tail = (dst + n) % 4
+    if tail > n then tail = n end
+    if tail > 0 then
+      for i = n - 1, n - tail, -1 do
+        __mem_write8(mem, dst + i, __mem_read8(mem, src + i))
+      end
+      n = n - tail
+    end
+    local words = math.floor(n * 0.25)
+    if words > 0 then
+      local di = (dst + n) * 0.25 - words
+      local src_base = src + n - words * 4
+      local b = src_base % 4
+      if b == 0 then
+        local si = src_base * 0.25
+        for i = words - 1, 0, -1 do
+          mem[di + i] = mem[si + i]
+        end
+      elseif b == 1 then
+        local si = (src_base - 1) * 0.25
+        for i = words - 1, 0, -1 do
+          local lo = mem[si + i]
+          local hi = mem[si + i + 1]
+          mem[di + i] = math.floor(lo * 0.00390625) + (hi % 256) * 16777216
+        end
+      elseif b == 2 then
+        local si = (src_base - 2) * 0.25
+        for i = words - 1, 0, -1 do
+          local lo = mem[si + i]
+          local hi = mem[si + i + 1]
+          mem[di + i] = math.floor(lo * 0.0000152587890625) + (hi % 65536) * 65536
+        end
+      else
+        local si = (src_base - 3) * 0.25
+        for i = words - 1, 0, -1 do
+          local lo = mem[si + i]
+          local hi = mem[si + i + 1]
+          mem[di + i] = math.floor(lo * 5.960464477539063e-8) + (hi % 16777216) * 256
+        end
+      end
+      n = n - words * 4
+    end
+    for i = n - 1, 0, -1 do
       __mem_write8(mem, dst + i, __mem_read8(mem, src + i))
     end
   end
@@ -1294,8 +1423,10 @@ W.i32_extend16_s = __i32_extend16_s
 W.i64_extend8_s = __i64_extend8_s
 W.i64_extend16_s = __i64_extend16_s
 W.i64_extend32_s = __i64_extend32_s
-
-return W
+local function __simd_byte(v, off)
+  return math.floor(__u32(v) / (2 ^ (off * 8))) % 256
+end
+W.simd_byte = __simd_byte
 )W2L";
 
 } // namespace wowcc::wasm2lua

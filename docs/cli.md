@@ -82,6 +82,15 @@ Options (initial set; extend deliberately):
   when omitted; other targets are rejected with a diagnostic until implemented.
 - `-o <file>` — write Lua to `<file>`. `-o -` writes to stdout; if omitted,
   output goes to stdout.
+- `--wow-namespace=<path>` — emit a WoW AddOn module file instead of a chunk
+  that returns the module table. The output starts with
+  `local addon_name, ns = ...`, creates any missing intermediate tables, and
+  assigns the module table under `<path>` on the shared `ns` table. Use the
+  `wasm2lua` namespace, e.g. `--wow-namespace=wasm2lua.HelloCpp` emits
+  `ns.wasm2lua.HelloCpp = { ... }`. Reserve `ns.wasm` for future Blizzard
+  native WebAssembly support. Normal AddOn wrapper files use
+  `local addon_name, ns = ...` and read `ns.wasm2lua.HelloCpp` from the
+  separate module file.
 - `-s`, `--strip` — minify generated Lua and omit unused runtime helpers and
   `W` method aliases.
 - `-fsanitize=memtag` — enable experimental WebAssembly memory tagging
@@ -90,10 +99,10 @@ Options (initial set; extend deliberately):
   Without this flag, `memtag.*` opcodes decode and behave as no-ops (zeroing
   variants still zero memory), matching WAVM without memtag enabled.
   `-fno-sanitize=memtag` explicitly disables it (the default).
-- `-fno-bounds-check`, `--no-bounds-check` — experimental unsafe memory
-  mode: omit linear-memory bounds checks and alignment checks in generated
-  word loads/stores, using direct cell access (UB for out-of-bounds or
-  misaligned accesses).
+- `-fno-bounds-check`, `--no-bounds-check` — accepted for compatibility;
+  linear-memory accesses are unchecked/UB by default. This flag additionally
+  omits the alignment fallback for i32 loads/stores, using direct cell access
+  (UB for misaligned accesses too).
 - `-O0`, `-O1`, `-O2`, `-O3`, `-O...` — accepted and currently ignored.
 - `--check` — parse and validate only, no output.
 - `--help`, `--version`.

@@ -53,11 +53,12 @@ enum class valtype : u8
 	i64 = 0x7E,
 	f32 = 0x7D,
 	f64 = 0x7C,
+	v128 = 0x7B,
 };
 
 inline bool is_valtype_byte(u8 b) noexcept
 {
-	return b == 0x7F || b == 0x7E || b == 0x7D || b == 0x7C;
+	return b == 0x7F || b == 0x7E || b == 0x7D || b == 0x7C || b == 0x7B;
 }
 
 inline valtype valtype_from_byte(u8 b) throws
@@ -72,6 +73,8 @@ inline valtype valtype_from_byte(u8 b) throws
 		return valtype::f32;
 	case 0x7C:
 		return valtype::f64;
+	case 0x7B:
+		return valtype::v128;
 	default:
 		fail_msg("unsupported or invalid value type", 0);
 	}
@@ -89,6 +92,8 @@ inline ::fast_io::cstring_view valtype_name(valtype t) noexcept
 		return "f32";
 	case valtype::f64:
 		return "f64";
+	case valtype::v128:
+		return "v128";
 	}
 	return "?";
 }
@@ -198,7 +203,9 @@ struct instr
 	i64 imm{};
 	u32 a{};
 	u32 b{};
+	u32 c{};
 	u64 offset{};
+	u8 simd[16]{};
 	vec<u32> labels;
 	sz src_offset{};
 };
@@ -245,6 +252,7 @@ void validate_module(wasm_module const &mod, str const &filename) throws;
 struct emit_options
 {
 	str target;
+	str wow_namespace;
 	bool optimize_ignored{};
 	bool strip{};
 	bool memtag{};

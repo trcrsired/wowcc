@@ -96,6 +96,17 @@ int vec_push_unchecked(int n)
 	return sum;
 }
 
+__attribute__((export_name("vec_sum")))
+int vec_sum()
+{
+	int sum{};
+	for (auto const e : *vec_ptr)
+	{
+		sum += static_cast<int>(e);
+	}
+	return sum;
+}
+
 __attribute__((export_name("vec_scope_build")))
 int vec_scope_build(int n)
 {

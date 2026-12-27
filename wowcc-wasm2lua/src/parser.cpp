@@ -464,6 +464,82 @@ instr read_instr(byte_reader &r) throws
 		ins.imm = static_cast<i64>(r.read_fixed_u64());
 		break;
 	default:
+		if (op == 0xFD)
+		{
+			u32 const sub{r.read_u32()};
+			if (sub > 0xFFu)
+			{
+				fail(::fast_io::concat_fast_io("unsupported opcode 0xfd prefix subopcode ", sub), ins.src_offset);
+			}
+			ins.op = static_cast<u16>(0xFD00u + sub);
+			switch (sub)
+			{
+			case 0x00:
+			case 0x01:
+			case 0x02:
+			case 0x03:
+			case 0x04:
+			case 0x05:
+			case 0x06:
+			case 0x07:
+			case 0x08:
+			case 0x09:
+			case 0x0A:
+			case 0x0B:
+			case 0x5C:
+			case 0x5D:
+				read_memarg(r, ins);
+				break;
+			case 0x0C:
+			case 0x0D:
+			{
+				auto p{r.read_bytes(16)};
+				for (sz i{}; i != 16; ++i)
+				{
+					ins.simd[i] = static_cast<u8>(p[i]);
+				}
+				break;
+			}
+			case 0x54:
+			case 0x55:
+			case 0x56:
+			case 0x57:
+			case 0x58:
+			case 0x59:
+			case 0x5A:
+			case 0x5B:
+				read_memarg(r, ins);
+				ins.c = r.read_u8();
+				break;
+			case 0x0E:
+			case 0x0F:
+			case 0x10:
+			case 0x11:
+			case 0x12:
+			case 0x13:
+			case 0x14:
+				break;
+			default:
+				if (sub >= 0x15u && sub <= 0x22u)
+				{
+					ins.c = r.read_u8();
+				}
+				else if (sub >= 0x23u && sub <= 0x53u)
+				{
+					// no immediates
+				}
+				else if (sub >= 0x5Eu && sub <= 0xFFu)
+				{
+					// no immediates
+				}
+				else
+				{
+					fail(::fast_io::concat_fast_io("unsupported opcode 0xfd prefix subopcode ", sub), ins.src_offset);
+				}
+				break;
+			}
+			return ins;
+		}
 		if (op == 0xFC)
 		{
 			u32 const sub{r.read_u32()};

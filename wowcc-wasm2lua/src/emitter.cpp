@@ -225,11 +225,52 @@ public:
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\t\tlocal spill = {}\n");
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\t\tlocal pc = 0\n", "\t\twhile true do\n");
+		vec<u8> hot(blocks_.size());
 		for (sz bi{}, n{blocks_.size()}; bi != n; ++bi)
 		{
-			if (bi == 0)
+			::fast_io::string_view const code{blocks_[bi].code.subview(0)};
+			for (sz pos{}, cn{code.size()}; pos < cn; ++pos)
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\t\t\tif pc == 0 then\n");
+				if (pos + 5 <= cn && code[pos] == 'p' && code[pos + 1] == 'c' && code[pos + 2] == ' ' &&
+					code[pos + 3] == '=' && code[pos + 4] == ' ')
+				{
+					sz j{pos + 5};
+					u32 target{};
+					bool any{};
+					while (j < cn && code[j] >= '0' && code[j] <= '9')
+					{
+						target = target * 10 + static_cast<u32>(code[j] - '0');
+						any = true;
+						++j;
+					}
+					if (any && target < blocks_.size() && target <= bi)
+					{
+						hot[target] = 1;
+					}
+				}
+			}
+		}
+		vec<sz> order;
+		for (sz bi{}, n{blocks_.size()}; bi != n; ++bi)
+		{
+			if (hot[bi] != 0)
+			{
+				order.push_back(bi);
+			}
+		}
+		for (sz bi{}, n{blocks_.size()}; bi != n; ++bi)
+		{
+			if (hot[bi] == 0)
+			{
+				order.push_back(bi);
+			}
+		}
+		for (sz oi{}, n{order.size()}; oi != n; ++oi)
+		{
+			sz const bi{order[oi]};
+			if (oi == 0)
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\t\t\tif pc == ", static_cast<u32>(bi), " then\n");
 			}
 			else
 			{
@@ -1174,8 +1215,6 @@ private:
 			if (!memtag_)
 			{
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if ");
-				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 0 and ");
 				append_reg(line, ea);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4 <= __M.len and ");
 				append_reg(line, ea);

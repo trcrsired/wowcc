@@ -57,6 +57,7 @@ planned. `wasm2lua` is the first implemented tool.
 - [`docs/ir.md`](docs/ir.md) — planned MLIR-style IR
 - [`docs/build.md`](docs/build.md) — building with CMake and the herbceptions toolchain
 - [`docs/testing.md`](docs/testing.md) — test strategy
+- [`examples/wow-wasm-poc/README.md`](examples/wow-wasm-poc/README.md) — WoW AddOn WebAssembly proof of concept and benchmark results
 
 ## Build
 

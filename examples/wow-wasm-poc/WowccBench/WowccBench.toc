@@ -1,0 +1,7 @@
+## Interface: 120200, 120107
+## Title: WowccBench
+## Notes: C++ compiled to WebAssembly and benchmarked against handwritten Lua in WoW
+## Author: wowcc
+## Version: 0.1.0
+
+WowccBench.lua

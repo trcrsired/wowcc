@@ -1,0 +1,7 @@
+## Interface: 120200, 120107
+## Title: HelloCpp
+## Notes: C++ compiled to WebAssembly and translated to WoW Lua by wowcc
+## Author: wowcc
+## Version: 0.1.0
+
+HelloCpp.lua

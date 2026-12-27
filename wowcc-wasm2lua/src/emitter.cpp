@@ -1216,9 +1216,9 @@ private:
 			if (!memtag_ && no_bounds_check_ && ins.a >= 2)
 			{
 				append_reg(line, dst);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[W_shr_u(");
 				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4]");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", 2)]");
 				emit_line(line);
 			}
 			else if (!memtag_)
@@ -1229,12 +1229,13 @@ private:
 					append_reg(line, ea);
 					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4 <= __M.len and ");
 				}
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "W_band(");
 				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " % 4 == 0 then ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", 3) == 0 then ");
 				append_reg(line, dst);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[W_shr_u(");
 				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4] else ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", 2)] else ");
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_mem_read32(__M, ");
 				append_reg(line, ea);
@@ -1583,9 +1584,9 @@ private:
 		else if (ins.op == 0x36 && !memtag_ && no_bounds_check_ && ins.a >= 2)
 		{
 			str l;
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "__M[");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "__M[W_shr_u(");
 			append_reg(l, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " / 4] = ");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ", 2)] = ");
 			append_reg(l, val.reg);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " < 0 and ");
 			append_reg(l, val.reg);

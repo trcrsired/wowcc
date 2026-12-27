@@ -21,12 +21,6 @@ exists, CMake is canonical.
   with `-DWOWCC_FAST_IO_INCLUDE_DIR=...` and optionally
   `-DWOWCC_FAST_IO_MODULE=...`.
 
-Reference material (not build dependencies):
-
-- `$HOME/libraries/PLDI-2027-Herbceptions` — Herbceptions paper/design.
-- `$HOME/toolchains_build/llvm-project/clang/docs/Herbceptions.rst`
-- `$HOME/toolchains_build/llvm-project/clang/docs/HerbceptionsImplementation.rst`
-
 ## Configure and build
 
 ```sh

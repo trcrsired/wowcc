@@ -1213,7 +1213,15 @@ private:
 		switch (ins.op)
 		{
 		case 0x28: // i32.load
-			if (!memtag_)
+			if (!memtag_ && no_bounds_check_ && ins.a >= 2)
+			{
+				append_reg(line, dst);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
+				append_reg(line, ea);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4]");
+				emit_line(line);
+			}
+			else if (!memtag_)
 			{
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if ");
 				if (!no_bounds_check_)
@@ -1571,6 +1579,19 @@ private:
 			append_reg(l3, hi);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, ")");
 			emit_line(l3);
+		}
+		else if (ins.op == 0x36 && !memtag_ && no_bounds_check_ && ins.a >= 2)
+		{
+			str l;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "__M[");
+			append_reg(l, ea);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " / 4] = ");
+			append_reg(l, val.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " < 0 and ");
+			append_reg(l, val.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " + 4294967296 or ");
+			append_reg(l, val.reg);
+			emit_line(l);
 		}
 		else
 		{

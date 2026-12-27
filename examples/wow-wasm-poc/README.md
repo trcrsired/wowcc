@@ -250,6 +250,14 @@ interpretation speed:
    same motivation behind inline/value classes in Java (Project Valhalla).
    The data is still stored in a Lua table in this PoC, but it is one dense
    table of primitive cells instead of many per-object tables.
+6. **Reuse existing cryptography code.** Audited C/C++ hash, cipher, MAC,
+   big-integer, and protocol implementations rely on exact integer widths,
+   fixed shifts/rotations, explicit endianness, key zeroization, and often
+   constant-time control flow and table access. Reimplementing those primitives
+   in Lua tables/numbers risks subtle bugs and timing/data-dependent behavior.
+   Compiling the existing C++ implementation keeps the exact algorithm,
+   test vectors, and memory handling; Lua GC/table allocation is avoided for
+   key material and working state by using fixed linear-memory buffers.
 
 ## Conclusion
 

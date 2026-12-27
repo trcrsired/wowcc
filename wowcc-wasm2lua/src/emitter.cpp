@@ -1218,7 +1218,7 @@ private:
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
 				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4]");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * 0.25]");
 				emit_line(line);
 			}
 			else if (!memtag_)
@@ -1234,7 +1234,7 @@ private:
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
 				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4] else ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * 0.25] else ");
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_mem_read32(__M, ");
 				append_reg(line, ea);
@@ -1585,7 +1585,7 @@ private:
 			str l;
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "__M[");
 			append_reg(l, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " / 4] = ");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " * 0.25] = ");
 			append_reg(l, val.reg);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " < 0 and ");
 			append_reg(l, val.reg);

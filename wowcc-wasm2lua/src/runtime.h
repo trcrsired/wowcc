@@ -913,14 +913,14 @@ end
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   local b = addr % 4
-  local v = mem[(addr - b) / 4]
+  local v = mem[(addr - b) * 0.25]
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   val = __u32(val) % 256
   local b = addr % 4
-  local cell = (addr - b) / 4
+  local cell = (addr - b) * 0.25
   local old = mem[cell]
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
@@ -938,7 +938,7 @@ end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    return mem[addr / 4]
+    return mem[addr * 0.25]
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -949,7 +949,7 @@ local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    mem[addr / 4] = val
+    mem[addr * 0.25] = val
     return
   end
   __mem_write8(mem, addr, val % 256)
@@ -959,13 +959,13 @@ local function __mem_write32(mem, addr, val)
 end
 local function __mem_read8_unchecked(mem, addr)
   local b = addr % 4
-  local v = mem[(addr - b) / 4]
+  local v = mem[(addr - b) * 0.25]
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8_unchecked(mem, addr, val)
   val = __u32(val) % 256
   local b = addr % 4
-  local cell = (addr - b) / 4
+  local cell = (addr - b) * 0.25
   local old = mem[cell]
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
@@ -981,11 +981,11 @@ local function __mem_write16_unchecked(mem, addr, val)
   __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32_unchecked(mem, addr)
-  return mem[addr / 4]
+  return mem[addr * 0.25]
 end
 local function __mem_write32_unchecked(mem, addr, val)
   if val < 0 then val = val + __u32mod end
-  mem[addr / 4] = val
+  mem[addr * 0.25] = val
 end
 W.mem_read8_unchecked = __mem_read8_unchecked
 W.mem_read16_unchecked = __mem_read16_unchecked
@@ -1151,7 +1151,7 @@ local function __mem_grow(mem, delta)
   if delta > mx - old then return -1 end
   local old_len = mem.len
   local new_len = old_len + delta * 65536
-  __mem_zero_range(mem, math.floor(old_len / 4), math.floor(new_len / 4))
+  __mem_zero_range(mem, old * 16384, (old + delta) * 16384)
   mem.len = new_len
   return old
 end

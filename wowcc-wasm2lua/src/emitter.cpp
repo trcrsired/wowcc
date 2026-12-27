@@ -125,6 +125,32 @@ public:
 		}
 	}
 
+	void handle_i32_mul_add_const(i32 add_const, sz off) throws
+	{
+		stack_val c;
+		pop_expect(valtype::i32, off, c);
+		stack_val a;
+		pop_expect(valtype::i32, off, a);
+		i32 const mul_const{c.i32_const};
+		u32 const d{alloc_reg()};
+		str line;
+		append_reg(line, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
+		append_reg(line, a.reg);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ", mul_const, " + ", add_const, ") % 4294967296");
+		emit_line(line);
+		str wrap;
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, "if ");
+		append_reg(wrap, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, " >= 2147483648 then ");
+		append_reg(wrap, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, " = ");
+		append_reg(wrap, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, " - 4294967296 end");
+		emit_line(wrap);
+		push_val(valtype::i32, d);
+	}
+
 	void run() throws
 	{
 		for (sz ip{}, n{body_->code.size()}; ip != n; ++ip)
@@ -133,6 +159,15 @@ public:
 			if (ctrl_.size() == 0)
 			{
 				fail_msg("instruction after function end", ins.src_offset);
+			}
+			if (ins.op == 0x6C && ip + 2 < n && body_->code[ip + 1].op == 0x41 && body_->code[ip + 2].op == 0x6A &&
+				stack_.size() >= 2 && stack_.back().is_i32_const && stack_.back().i32_const >= -2097152 &&
+				stack_.back().i32_const <= 2097152)
+			{
+				i32 const add_const{static_cast<i32>(static_cast<u32>(body_->code[ip + 1].imm))};
+				handle_i32_mul_add_const(add_const, ins.src_offset);
+				ip += 2;
+				continue;
 			}
 			handle_instruction(ins);
 		}
@@ -1874,6 +1909,38 @@ private:
 				push_val(out, d);
 				return;
 			}
+			u32 const d{alloc_reg()};
+			str line;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if (");
+			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= -2097152 and ");
+			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " <= 2097152) or (");
+			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= -2097152 and ");
+			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " <= 2097152) then ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
+			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ");
+			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") % 4294967296 if ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 2147483648 then ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - 4294967296 end else ");
+			append_reg(line, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_imul(");
+			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") end");
+			emit_line(line);
+			push_val(out, d);
+			return;
 		}
 		u32 const d{alloc_reg()};
 		str line;

@@ -205,6 +205,52 @@ table churn, not against native machine code.
 5. **GC pressure**: per-operation Lua tables inside translated runtime helpers
    (especially i64 `{lo, hi}` values and container metadata) create GC spikes.
 
+## Why it can still be useful
+
+Even though generated Lua is not competitive with hand-written Lua for tight
+scalar loops, the WebAssembly path is useful when the cost is dominated by
+development effort, data size, or memory behavior instead of raw per-iteration
+interpretation speed:
+
+1. **Port existing C/C++ without rewriting it.** Complex code — parsers,
+   simulation or math code, codecs, serializers, existing fast_io containers,
+   and libraries with years of tests and edge-case fixes — can be compiled to
+   WebAssembly and run without manually reimplementing it in Lua. This avoids
+   translation bugs and keeps a single C++ implementation/test suite; the Lua
+   runtime cost is often irrelevant for infrequent operations or large chunks
+   of work per call.
+2. **Use data structures and algorithms that are awkward in Lua.** Lua 5.1 has
+   no value types, operator overloading, generics/templates, integer types,
+   destructors/RAII, or userdata arrays with cheap fields. Graphs, matrices,
+   intrusive containers, bitsets, allocators, and template-heavy algorithms
+   are verbose and slow to express with Lua tables and metatables. C++ gives
+   typed layout, deterministic structure sizes, and generic algorithms that
+   translate to WebAssembly as ordinary loads, stores, and loops.
+3. **Avoid Lua GC nondeterminism and make latency predictable.** Lua tables are
+   GC-managed objects, so allocating many small `t.x`/`t.y`/`t.z` tables causes
+   collection pauses and sawtooth memory behavior (visible in the table-churn
+   benchmark). C++ objects live inside one dense wasm linear-memory table,
+   allocated and reused explicitly by C++ code; a workload can avoid creating
+   per-operation Lua tables and GC spikes, giving more predictable timing and
+   memory use. (Runtime helpers that still create temporary Lua tables, such as
+   `i64 {lo, hi}`, must be avoided or optimized for this benefit to hold.)
+4. **Use C++ `constexpr` to bake data and validate it at compile time.** Static
+   tables, lookup tables, geometry, spell/item mappings, state machines, hash
+   tables, and string data can be computed and validated with `constexpr` in
+   C++ and emitted directly into WebAssembly data segments. Porting data and
+   small code tables becomes much easier, initialization work happens at
+   compile time rather than login/reload, and mistakes fail the build instead
+   of appearing at runtime.
+5. **Keep hot data compact and cache-friendly.** In Lua, an array of objects
+   with `t.x`, `t.y`, `t.z` fields usually means many separate Lua tables,
+   each with its own hash/array storage and GC overhead, plus pointer chasing
+   during iteration. The same `struct { float x, y, z; }` in wasm is a compact
+   contiguous block of 32-bit cells in linear memory: iterating it walks dense
+   numeric indices with much less object overhead and better locality — the
+   same motivation behind inline/value classes in Java (Project Valhalla).
+   The data is still stored in a Lua table in this PoC, but it is one dense
+   table of primitive cells instead of many per-object tables.
+
 ## Conclusion
 
 The proof of concept works: C++ compiled to WebAssembly runs inside WoW's
@@ -216,6 +262,7 @@ for:
 
 - porting existing C/C++/WebAssembly code into WoW,
 - prototyping and algorithm reuse,
+- workloads with complex data layout or predictable-memory requirements,
 - demonstrating to Blizzard why native WebAssembly support in WoW (with a
   host API similar to browser WebAssembly) would be valuable.
 

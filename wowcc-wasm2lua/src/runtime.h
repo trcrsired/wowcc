@@ -1159,8 +1159,7 @@ local function __mem_copy(mem, dst, src, n)
   end
 end
 local function __new_memory(pages, max)
-  local mem = { len = pages * 65536, max = max or 65536, tags = {}, tagging = false }
-  mem.tags[0] = 7
+  local mem = { len = pages * 65536, max = max or 65536 }
   mem.read8 = function(addr) return __mem_read8(mem, addr) end
   mem.read16 = function(addr) return __mem_read16(mem, addr) end
   mem.read32 = function(addr) return __mem_read32(mem, addr) end

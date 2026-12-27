@@ -89,6 +89,7 @@ Options (initial set; extend deliberately):
   host import `wowcc.memtag_random` returning a random integer for each tag.
   Without this flag, `memtag.*` opcodes decode and behave as no-ops (zeroing
   variants still zero memory), matching WAVM without memtag enabled.
+  `-fno-sanitize=memtag` explicitly disables it (the default).
 - `-O0`, `-O1`, `-O2`, `-O3`, `-O...` — accepted and currently ignored.
 - `--check` — parse and validate only, no output.
 - `--help`, `--version`.

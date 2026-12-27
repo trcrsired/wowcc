@@ -136,6 +136,11 @@ int tool_main(::fast_io::cstring_view program,
 			memtag = true;
 			continue;
 		}
+		if (!end_options && arg == "-fno-sanitize=memtag")
+		{
+			memtag = false;
+			continue;
+		}
 		if (!end_options && arg.starts_with("-O"))
 		{
 			// Optimization levels are accepted but currently ignored.

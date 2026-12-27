@@ -905,18 +905,23 @@ W.trunc_sat_i32_u = __trunc_sat_i32_u
 W.trunc_sat_i64_s = __trunc_sat_i64_s
 W.trunc_sat_i64_u = __trunc_sat_i64_u
 
+local function __mem_zero_range(mem, first, last)
+  for cell = first, last - 1 do
+    mem[cell] = 0
+  end
+end
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   local b = addr % 4
-  local v = mem[(addr - b) / 4 + 1] or 0
+  local v = mem[(addr - b) / 4]
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   val = __u32(val) % 256
   local b = addr % 4
-  local cell = (addr - b) / 4 + 1
-  local old = mem[cell] or 0
+  local cell = (addr - b) / 4
+  local old = mem[cell]
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
   local nv = old - oldb * factor + val * factor
@@ -933,7 +938,7 @@ end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    return mem[addr / 4 + 1] or 0
+    return mem[addr / 4]
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -944,7 +949,7 @@ local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    mem[addr / 4 + 1] = val
+    mem[addr / 4] = val
     return
   end
   __mem_write8(mem, addr, val % 256)
@@ -1108,7 +1113,10 @@ local function __mem_grow(mem, delta)
   if mx > 65536 then mx = 65536 end
   if mem.tagging and mx > 4096 then mx = 4096 end
   if delta > mx - old then return -1 end
-  mem.len = mem.len + delta * 65536
+  local old_len = mem.len
+  local new_len = old_len + delta * 65536
+  __mem_zero_range(mem, math.floor(old_len / 4), math.floor(new_len / 4))
+  mem.len = new_len
   return old
 end
 local function __mem_init(mem, offset, data)
@@ -1160,6 +1168,7 @@ local function __mem_copy(mem, dst, src, n)
 end
 local function __new_memory(pages, max)
   local mem = { len = pages * 65536, max = max or 65536 }
+  __mem_zero_range(mem, 0, pages * 16384)
   mem.read8 = function(addr) return __mem_read8(mem, addr) end
   mem.read16 = function(addr) return __mem_read16(mem, addr) end
   mem.read32 = function(addr) return __mem_read32(mem, addr) end

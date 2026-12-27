@@ -1222,7 +1222,7 @@ private:
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
 				append_reg(line, ea);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4 + 1] or 0 else ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " / 4] else ");
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_mem_read32(__M, ");
 				append_reg(line, ea);

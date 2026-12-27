@@ -100,7 +100,7 @@ Follow [`wow-lua-profile.md`](wow-lua-profile.md) for the target restrictions.
    bound from the host import table during initialization; mutable globals
    obey read/write semantics.
 6. **Memory**: use the single flat sparse cell table from the target profile
-   (1-based cells on the memory object, byte length in `mem.len`). Emit helper
+   (zero-filled cells on the memory object, byte length in `mem.len`). Emit helper
    functions only once per module (or inline simple aligned cases after
    correctness). Bounds checks trap with a clear message; address arithmetic
    is modulo 2^32 as unsigned addresses. Data segments are written in `init()`.

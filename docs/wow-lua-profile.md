@@ -154,7 +154,7 @@ speed.
 - WebAssembly linear memory is a byte-addressed array of pages (64 KiB each),
   little-endian, initially zeroed, with optional maximum from the memory type.
 - Representation: one flat sparse linear-memory table with 32-bit cells at
-  1-based numeric keys `(addr >> 2) + 1` (dense Lua array part). Cell entries live directly on the memory object;
+  numeric keys `addr >> 2` (cells are physically zero-filled on allocation/growth and stored directly on the memory object;
   missing cells read as zero and writes allocate cells lazily so growing does
   not require zero-filling every cell eagerly. Byte length is tracked in
   `mem.len`; 64 KiB pages are only the Wasm limit/grow unit, not a storage

@@ -11,7 +11,6 @@ local __i32sign = 2147483648
 local __bit_band = bit.band
 local __bit_bor = bit.bor
 local __bit_bxor = bit.bxor
-local __bit_bnot = bit.bnot
 local __bit_lshift = bit.lshift
 local __bit_rshift = bit.rshift
 
@@ -913,32 +912,33 @@ local function __mem_zero_range(mem, first, last)
 end
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
-  local b = __bit_band(addr, 3)
-  local v = mem[__bit_rshift(addr, 2)]
-  return __bit_band(__bit_rshift(v, b * 8), 255)
+  local b = addr % 4
+  local v = mem[(addr - b) / 4]
+  return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
-  local b = __bit_band(addr, 3)
-  local cell = __bit_rshift(addr, 2)
+  val = __u32(val) % 256
+  local b = addr % 4
+  local cell = (addr - b) / 4
   local old = mem[cell]
-  local shift = b * 8
-  local nv = __bit_bor(__bit_band(old, __bit_bnot(__bit_lshift(255, shift))),
-    __bit_lshift(__bit_band(val, 255), shift))
-  if nv < 0 then nv = nv + __u32mod end
-  mem[cell] = nv
+  local factor = 2 ^ (b * 8)
+  local oldb = math.floor(old / factor) % 256
+  local nv = old - oldb * factor + val * factor
+  mem[cell] = nv % __u32mod
 end
 local function __mem_read16(mem, addr)
   return __mem_read8(mem, addr) + __mem_read8(mem, addr + 1) * 256
 end
 local function __mem_write16(mem, addr, val)
-  __mem_write8(mem, addr, __bit_band(val, 255))
-  __mem_write8(mem, addr + 1, __bit_band(__bit_rshift(val, 8), 255))
+  val = __u32(val)
+  __mem_write8(mem, addr, val % 256)
+  __mem_write8(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
-  if __bit_band(addr, 3) == 0 then
-    return mem[__bit_rshift(addr, 2)]
+  if addr % 4 == 0 then
+    return mem[addr / 4]
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -948,40 +948,41 @@ end
 local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
-  if __bit_band(addr, 3) == 0 then
-    mem[__bit_rshift(addr, 2)] = val
+  if addr % 4 == 0 then
+    mem[addr / 4] = val
     return
   end
-  __mem_write8(mem, addr, __bit_band(val, 255))
-  __mem_write8(mem, addr + 1, __bit_band(__bit_rshift(val, 8), 255))
-  __mem_write8(mem, addr + 2, __bit_band(__bit_rshift(val, 16), 255))
-  __mem_write8(mem, addr + 3, __bit_band(__bit_rshift(val, 24), 255))
+  __mem_write8(mem, addr, val % 256)
+  __mem_write8(mem, addr + 1, math.floor(val / 256) % 256)
+  __mem_write8(mem, addr + 2, math.floor(val / 65536) % 256)
+  __mem_write8(mem, addr + 3, math.floor(val / 16777216) % 256)
 end
 local function __mem_read8_unchecked(mem, addr)
-  local b = __bit_band(addr, 3)
-  local v = mem[__bit_rshift(addr, 2)]
-  return __bit_band(__bit_rshift(v, b * 8), 255)
+  local b = addr % 4
+  local v = mem[(addr - b) / 4]
+  return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8_unchecked(mem, addr, val)
-  local b = __bit_band(addr, 3)
-  local cell = __bit_rshift(addr, 2)
+  val = __u32(val) % 256
+  local b = addr % 4
+  local cell = (addr - b) / 4
   local old = mem[cell]
-  local shift = b * 8
-  local nv = __bit_bor(__bit_band(old, __bit_bnot(__bit_lshift(255, shift))),
-    __bit_lshift(__bit_band(val, 255), shift))
-  if nv < 0 then nv = nv + __u32mod end
-  mem[cell] = nv
+  local factor = 2 ^ (b * 8)
+  local oldb = math.floor(old / factor) % 256
+  local nv = old - oldb * factor + val * factor
+  mem[cell] = nv % __u32mod
 end
 local function __mem_read16_unchecked(mem, addr)
   return __mem_read8_unchecked(mem, addr) + __mem_read8_unchecked(mem, addr + 1) * 256
 end
 local function __mem_write16_unchecked(mem, addr, val)
-  __mem_write8_unchecked(mem, addr, __bit_band(val, 255))
-  __mem_write8_unchecked(mem, addr + 1, __bit_band(__bit_rshift(val, 8), 255))
+  val = __u32(val)
+  __mem_write8_unchecked(mem, addr, val % 256)
+  __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32_unchecked(mem, addr)
-  if __bit_band(addr, 3) == 0 then
-    return mem[__bit_rshift(addr, 2)]
+  if addr % 4 == 0 then
+    return mem[addr / 4]
   end
   return __mem_read8_unchecked(mem, addr)
     + __mem_read8_unchecked(mem, addr + 1) * 256
@@ -990,14 +991,14 @@ local function __mem_read32_unchecked(mem, addr)
 end
 local function __mem_write32_unchecked(mem, addr, val)
   val = __u32(val)
-  if __bit_band(addr, 3) == 0 then
-    mem[__bit_rshift(addr, 2)] = val
+  if addr % 4 == 0 then
+    mem[addr / 4] = val
     return
   end
-  __mem_write8_unchecked(mem, addr, __bit_band(val, 255))
-  __mem_write8_unchecked(mem, addr + 1, __bit_band(__bit_rshift(val, 8), 255))
-  __mem_write8_unchecked(mem, addr + 2, __bit_band(__bit_rshift(val, 16), 255))
-  __mem_write8_unchecked(mem, addr + 3, __bit_band(__bit_rshift(val, 24), 255))
+  __mem_write8_unchecked(mem, addr, val % 256)
+  __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
+  __mem_write8_unchecked(mem, addr + 2, math.floor(val / 65536) % 256)
+  __mem_write8_unchecked(mem, addr + 3, math.floor(val / 16777216) % 256)
 end
 W.mem_read8_unchecked = __mem_read8_unchecked
 W.mem_read16_unchecked = __mem_read16_unchecked
@@ -1161,10 +1162,10 @@ local function __mem_grow(mem, delta)
   if mx > 65536 then mx = 65536 end
   if mem.tagging and mx > 4096 then mx = 4096 end
   if delta > mx - old then return -1 end
-  local old_cells = old * 16384
-  local new_cells = (old + delta) * 16384
-  __mem_zero_range(mem, old_cells, new_cells)
-  mem.len = mem.len + delta * 65536
+  local old_len = mem.len
+  local new_len = old_len + delta * 65536
+  __mem_zero_range(mem, math.floor(old_len / 4), math.floor(new_len / 4))
+  mem.len = new_len
   return old
 end
 local function __mem_init(mem, offset, data)

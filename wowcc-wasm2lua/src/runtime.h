@@ -9,6 +9,9 @@ local __u32mod = 4294967296
 local __MAXU32 = 4294967295
 local __i32sign = 2147483648
 local __bit_band = bit.band
+local __bit_bor = bit.bor
+local __bit_bxor = bit.bxor
+local __bit_lshift = bit.lshift
 local __bit_rshift = bit.rshift
 
 local function __trap(msg)
@@ -34,45 +37,13 @@ end
 W.u32 = __u32
 W.i32 = __i32
 
-local __and4, __or4, __xor4 = {}, {}, {}
-for a = 0, 15 do
-  for b = 0, 15 do
-    local av, bv = a, b
-    local ra, ro, rx, bit = 0, 0, 0, 1
-    for i = 1, 4 do
-      local x = av % 2
-      local y = bv % 2
-      av = (av - x) / 2
-      bv = (bv - y) / 2
-      if x == 1 and y == 1 then ra = ra + bit end
-      if x == 1 or y == 1 then ro = ro + bit end
-      if x ~= y then rx = rx + bit end
-      bit = bit * 2
-    end
-    __and4[a * 16 + b] = ra
-    __or4[a * 16 + b] = ro
-    __xor4[a * 16 + b] = rx
-  end
-end
-
-local function __bop(a, b, tab)
-  a = __u32(a)
-  b = __u32(b)
-  local r = 0
-  local p = 1
-  for i = 1, 8 do
-    local x = a % 16
-    local y = b % 16
-    r = r + tab[x * 16 + y] * p
-    p = p * 16
-    a = (a - x) / 16
-    b = (b - y) / 16
-  end
+local function __bit_result_u32(r)
+  if r < 0 then return r + __u32mod end
   return r
 end
-local function __band(a, b) return __bop(a, b, __and4) end
-local function __bor(a, b) return __bop(a, b, __or4) end
-local function __bxor(a, b) return __bop(a, b, __xor4) end
+local function __band(a, b) return __bit_result_u32(__bit_band(a, b)) end
+local function __bor(a, b) return __bit_result_u32(__bit_bor(a, b)) end
+local function __bxor(a, b) return __bit_result_u32(__bit_bxor(a, b)) end
 local function __bnot(a) return __MAXU32 - __u32(a) end
 W.band = __band
 W.bor = __bor
@@ -80,17 +51,12 @@ W.bxor = __bxor
 W.bnot = __bnot
 
 local function __shl(a, c)
-  a = __u32(a)
   c = __u32(c) % 32
-  if c == 0 then return a end
-  local keep = 2 ^ (32 - c)
-  return (a % keep) * (2 ^ c)
+  return __bit_result_u32(__bit_lshift(a, c))
 end
 local function __shr_u(a, c)
-  a = __u32(a)
   c = __u32(c) % 32
-  if c == 0 then return a end
-  return math.floor(a / (2 ^ c))
+  return __bit_result_u32(__bit_rshift(a, c))
 end
 local function __shr_s(a, c)
   c = __u32(c) % 32

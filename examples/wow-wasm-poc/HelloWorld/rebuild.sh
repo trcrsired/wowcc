@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 CLANG=${CLANG:-clang++}
-CFG=${HERBCFG:-$HOME/herbcfgs/wasm32-wasip1-noeh-nomtg.cfg}
+CFG=${HERBCFG:-$HOME/cfgs/wasm32-wasip1-noeh-nomtg.cfg}
 WOWCC_BUILD=${WOWCC_BUILD:-$HOME/libraries/wowcc/wowcc/build}
 WOWCC=${WOWCC:-$WOWCC_BUILD/wowcc}
 "$CLANG" --config="$CFG" -I$HOME/libraries/fast_io/include -O2 -msimd128 -fherbceptions -lherbceptions -fno-rtti \

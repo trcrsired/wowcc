@@ -14,7 +14,7 @@ exists, CMake is canonical.
   [trcrsired/windows-msvc-sysroot](https://github.com/trcrsired/windows-msvc-sysroot).
   This workspace uses the herbceptions Clang fork under
   `$HOME/toolchains_build/llvm-project`; the helper config is
-  `$HOME/herbcfgs/x86_64-linux-gnu-libcxx.cfg`.
+  `$HOME/cfgs/x86_64-linux-gnu-libcxx.cfg`.
 - fast_io at `$HOME/libraries/fast_io` (include directory
   `$HOME/libraries/fast_io/include` and module source
   `$HOME/libraries/fast_io/share/fast_io/fast_io.cppm` by default). Override
@@ -26,7 +26,7 @@ exists, CMake is canonical.
 ```sh
 cmake -S . -B build -G Ninja \
     -DCMAKE_CXX_COMPILER=clang++ \
-    -DCMAKE_CXX_FLAGS="--config=$HOME/herbcfgs/x86_64-linux-gnu-libcxx.cfg" \
+    -DCMAKE_CXX_FLAGS="--config=$HOME/cfgs/x86_64-linux-gnu-libcxx.cfg" \
     -DWOWCC_FAST_IO_INCLUDE_DIR=$HOME/libraries/fast_io/include
 cmake --build build
 ```
@@ -83,7 +83,7 @@ Windows with `.exe` names) instead.
 ## Direct verification of one translation unit
 
 ```sh
-clang++ --config=$HOME/herbcfgs/x86_64-linux-gnu-libcxx.cfg \
+clang++ --config=$HOME/cfgs/x86_64-linux-gnu-libcxx.cfg \
     -fherbceptions -std=c++2c -fsyntax-only \
     -fmodule-file=fast_io=build/fast_io.pcm -Iinclude \
     -Wall -Wextra -Wpedantic -Wmisleading-indentation -Wunused \

@@ -45,17 +45,15 @@ local function __band(a, b) return __bit_result_u32(__bit_band(a, b)) end
 local function __bor(a, b) return __bit_result_u32(__bit_bor(a, b)) end
 local function __bxor(a, b) return __bit_result_u32(__bit_bxor(a, b)) end
 local function __bnot(a) return __MAXU32 - __u32(a) end
-W.band = __band
-W.bor = __bor
-W.bxor = __bxor
+W.band = __bit_band
+W.bor = __bit_bor
+W.bxor = __bit_bxor
 W.bnot = __bnot
 
 local function __shl(a, c)
-  c = __u32(c) % 32
   return __bit_result_u32(__bit_lshift(a, c))
 end
 local function __shr_u(a, c)
-  c = __u32(c) % 32
   return __bit_result_u32(__bit_rshift(a, c))
 end
 local function __shr_s(a, c)
@@ -75,8 +73,8 @@ local function __rotr(a, c)
   if c == 0 then return a end
   return __u32(__shr_u(a, c) + __shl(a, 32 - c))
 end
-W.shl = __shl
-W.shr_u = __shr_u
+W.shl = __bit_lshift
+W.shr_u = __bit_rshift
 W.shr_s = __shr_s
 W.rotl = __rotl
 W.rotr = __rotr
@@ -129,14 +127,24 @@ local function __isub(a, b)
   return r
 end
 local function __imul(a, b)
-  a = __u32(a)
-  b = __u32(b)
+  if a < 0 then
+    if a > -__u32mod then a = a + __u32mod else a = a % __u32mod end
+  elseif a >= __u32mod then
+    a = a % __u32mod
+  end
+  if b < 0 then
+    if b > -__u32mod then b = b + __u32mod else b = b % __u32mod end
+  elseif b >= __u32mod then
+    b = b % __u32mod
+  end
   local a0 = a % 65536
   local b0 = b % 65536
   local a1 = (a - a0) / 65536
   local b1 = (b - b0) / 65536
   local cross = (a0 * b1 + a1 * b0) % 65536
-  return __i32((a0 * b0 + cross * 65536) % __u32mod)
+  local r = (a0 * b0 + cross * 65536) % __u32mod
+  if r >= __i32sign then r = r - __u32mod end
+  return r
 end
 local function __idiv_s(a, b)
   if b == 0 then __trap("integer divide by zero") end
@@ -899,16 +907,16 @@ W.trunc_sat_i64_u = __trunc_sat_i64_u
 
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
-  local v = mem[__bit_rshift(addr, 2)] or 0
-  local b = __bit_band(addr, 3)
+  local b = addr % 4
+  local v = mem[(addr - b) / 4] or 0
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   val = __u32(val) % 256
-  local cell = __bit_rshift(addr, 2)
+  local b = addr % 4
+  local cell = (addr - b) / 4
   local old = mem[cell] or 0
-  local b = __bit_band(addr, 3)
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
   local nv = old - oldb * factor + val * factor
@@ -924,8 +932,8 @@ local function __mem_write16(mem, addr, val)
 end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
-  if __bit_band(addr, 3) == 0 then
-    return mem[__bit_rshift(addr, 2)] or 0
+  if addr % 4 == 0 then
+    return mem[addr / 4] or 0
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -935,8 +943,8 @@ end
 local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
-  if __bit_band(addr, 3) == 0 then
-    mem[__bit_rshift(addr, 2)] = val
+  if addr % 4 == 0 then
+    mem[addr / 4] = val
     return
   end
   __mem_write8(mem, addr, val % 256)

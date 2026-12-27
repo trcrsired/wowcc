@@ -1827,12 +1827,34 @@ private:
 		u32 const d{alloc_reg()};
 		str line;
 		append_reg(line, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(W_", fn, "(");
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_", fn, "(");
 		append_reg(line, a.reg);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
 		append_reg(line, b.reg);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "))");
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 		emit_line(line);
+		{
+			str norm;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, "if ");
+			append_reg(norm, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " < 0 then ");
+			append_reg(norm, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " = ");
+			append_reg(norm, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " + 4294967296 end");
+			emit_line(norm);
+		}
+		{
+			str norm;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, "if ");
+			append_reg(norm, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " >= 2147483648 then ");
+			append_reg(norm, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " = ");
+			append_reg(norm, d);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " - 4294967296 end");
+			emit_line(norm);
+		}
 		push_val(valtype::i32, d);
 	}
 

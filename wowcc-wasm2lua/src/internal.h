@@ -248,6 +248,7 @@ struct emit_options
 	bool optimize_ignored{};
 	bool strip{};
 	bool memtag{};
+	bool no_bounds_check{};
 };
 
 str emit_lua(wasm_module const &mod, str const &filename, emit_options const &opts) throws;

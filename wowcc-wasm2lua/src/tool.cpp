@@ -59,6 +59,7 @@ int tool_main(::fast_io::cstring_view program,
 	bool check_only{};
 	bool strip{};
 	bool memtag{};
+	bool no_bounds_check{};
 	bool end_options{};
 	str target;
 	target.assign("vanillalua-wow");
@@ -141,6 +142,11 @@ int tool_main(::fast_io::cstring_view program,
 			memtag = false;
 			continue;
 		}
+		if (!end_options && (arg == "-fno-bounds-check" || arg == "--no-bounds-check"))
+		{
+			no_bounds_check = true;
+			continue;
+		}
 		if (!end_options && arg.starts_with("-O"))
 		{
 			// Optimization levels are accepted but currently ignored.
@@ -192,6 +198,7 @@ int tool_main(::fast_io::cstring_view program,
 		opts.target = target;
 		opts.strip = strip;
 		opts.memtag = memtag;
+		opts.no_bounds_check = no_bounds_check;
 		str lua{emit_lua(mod, input_path, opts)};
 		write_all_text(output_path, lua);
 		return 0;

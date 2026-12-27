@@ -957,6 +957,55 @@ local function __mem_write32(mem, addr, val)
   __mem_write8(mem, addr + 2, math.floor(val / 65536) % 256)
   __mem_write8(mem, addr + 3, math.floor(val / 16777216) % 256)
 end
+local function __mem_read8_unchecked(mem, addr)
+  local b = addr % 4
+  local v = mem[(addr - b) / 4]
+  return math.floor(v / (2 ^ (b * 8))) % 256
+end
+local function __mem_write8_unchecked(mem, addr, val)
+  val = __u32(val) % 256
+  local b = addr % 4
+  local cell = (addr - b) / 4
+  local old = mem[cell]
+  local factor = 2 ^ (b * 8)
+  local oldb = math.floor(old / factor) % 256
+  local nv = old - oldb * factor + val * factor
+  mem[cell] = nv % __u32mod
+end
+local function __mem_read16_unchecked(mem, addr)
+  return __mem_read8_unchecked(mem, addr) + __mem_read8_unchecked(mem, addr + 1) * 256
+end
+local function __mem_write16_unchecked(mem, addr, val)
+  val = __u32(val)
+  __mem_write8_unchecked(mem, addr, val % 256)
+  __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
+end
+local function __mem_read32_unchecked(mem, addr)
+  if addr % 4 == 0 then
+    return mem[addr / 4]
+  end
+  return __mem_read8_unchecked(mem, addr)
+    + __mem_read8_unchecked(mem, addr + 1) * 256
+    + __mem_read8_unchecked(mem, addr + 2) * 65536
+    + __mem_read8_unchecked(mem, addr + 3) * 16777216
+end
+local function __mem_write32_unchecked(mem, addr, val)
+  val = __u32(val)
+  if addr % 4 == 0 then
+    mem[addr / 4] = val
+    return
+  end
+  __mem_write8_unchecked(mem, addr, val % 256)
+  __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
+  __mem_write8_unchecked(mem, addr + 2, math.floor(val / 65536) % 256)
+  __mem_write8_unchecked(mem, addr + 3, math.floor(val / 16777216) % 256)
+end
+W.mem_read8_unchecked = __mem_read8_unchecked
+W.mem_read16_unchecked = __mem_read16_unchecked
+W.mem_read32_unchecked = __mem_read32_unchecked
+W.mem_write8_unchecked = __mem_write8_unchecked
+W.mem_write16_unchecked = __mem_write16_unchecked
+W.mem_write32_unchecked = __mem_write32_unchecked
 local function __memtag_tags(mem)
   local tags = mem.tags
   if tags == nil then

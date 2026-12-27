@@ -3,7 +3,8 @@ set -eu
 cd "$(dirname "$0")"
 CLANG=${CLANG:-clang++}
 CFG=${HERBCFG:-$HOME/herbcfgs/wasm32-wasip1-noeh-nomtg.cfg}
-WOWCC=${WOWCC:-/home/cqwrteur/libraries/wowcc/wowcc/build/wowcc}
+WOWCC_BUILD=${WOWCC_BUILD:-$HOME/libraries/wowcc/wowcc/build}
+WOWCC=${WOWCC:-$WOWCC_BUILD/wowcc}
 "$CLANG" --config="$CFG" -O2 -msimd128 -fherbceptions -lherbceptions -fno-rtti \
 	-fno-unwind-tables -fno-asynchronous-unwind-tables -fno-ident \
 	-nostartfiles -Wl,--no-entry \

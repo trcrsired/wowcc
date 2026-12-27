@@ -36,7 +36,7 @@ driver is planned.
   exported by the module, fix the export in fast_io's
   `share/fast_io/fast_io_inc/` instead of working around it with includes.
 - Do not add third-party libraries, vendored code, submodules, or generated
-  code from `referenced/`. The trees under `/home/cqwrteur/libraries/wowcc/`
+  code from `referenced/`. The trees under `$HOME/libraries/wowcc/`
   `referenced/wasm2lua` (MIT) and `referenced/uwvm2` (Apache-2.0) are read-only
   behavioral references. Reimplement from the WebAssembly specification and
   this repository's own design; do not copy their code into GPLv3 sources.

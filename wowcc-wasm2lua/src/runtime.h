@@ -908,14 +908,14 @@ W.trunc_sat_i64_u = __trunc_sat_i64_u
 local function __mem_read8(mem, addr)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   local b = addr % 4
-  local v = mem[(addr - b) / 4] or 0
+  local v = mem[(addr - b) / 4 + 1] or 0
   return math.floor(v / (2 ^ (b * 8))) % 256
 end
 local function __mem_write8(mem, addr, val)
   if addr < 0 or addr + 1 > mem.len then __trap("out of bounds memory access") end
   val = __u32(val) % 256
   local b = addr % 4
-  local cell = (addr - b) / 4
+  local cell = (addr - b) / 4 + 1
   local old = mem[cell] or 0
   local factor = 2 ^ (b * 8)
   local oldb = math.floor(old / factor) % 256
@@ -933,7 +933,7 @@ end
 local function __mem_read32(mem, addr)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    return mem[addr / 4] or 0
+    return mem[addr / 4 + 1] or 0
   end
   return __mem_read8(mem, addr)
     + __mem_read8(mem, addr + 1) * 256
@@ -944,7 +944,7 @@ local function __mem_write32(mem, addr, val)
   val = __u32(val)
   if addr < 0 or addr + 4 > mem.len then __trap("out of bounds memory access") end
   if addr % 4 == 0 then
-    mem[addr / 4] = val
+    mem[addr / 4 + 1] = val
     return
   end
   __mem_write8(mem, addr, val % 256)

@@ -1213,7 +1213,7 @@ private:
 		switch (ins.op)
 		{
 		case 0x28: // i32.load
-			if (!memtag_ && no_bounds_check_ && ins.a >= 2)
+			if (!memtag_ && no_bounds_check_)
 			{
 				append_reg(line, dst);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __M[");
@@ -1580,7 +1580,7 @@ private:
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, ")");
 			emit_line(l3);
 		}
-		else if (ins.op == 0x36 && !memtag_ && no_bounds_check_ && ins.a >= 2)
+		else if (ins.op == 0x36 && !memtag_ && no_bounds_check_)
 		{
 			str l;
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "__M[");

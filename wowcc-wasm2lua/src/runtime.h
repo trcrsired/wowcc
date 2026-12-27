@@ -981,24 +981,11 @@ local function __mem_write16_unchecked(mem, addr, val)
   __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32_unchecked(mem, addr)
-  if addr % 4 == 0 then
-    return mem[addr / 4]
-  end
-  return __mem_read8_unchecked(mem, addr)
-    + __mem_read8_unchecked(mem, addr + 1) * 256
-    + __mem_read8_unchecked(mem, addr + 2) * 65536
-    + __mem_read8_unchecked(mem, addr + 3) * 16777216
+  return mem[addr / 4]
 end
 local function __mem_write32_unchecked(mem, addr, val)
-  val = __u32(val)
-  if addr % 4 == 0 then
-    mem[addr / 4] = val
-    return
-  end
-  __mem_write8_unchecked(mem, addr, val % 256)
-  __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
-  __mem_write8_unchecked(mem, addr + 2, math.floor(val / 65536) % 256)
-  __mem_write8_unchecked(mem, addr + 3, math.floor(val / 16777216) % 256)
+  if val < 0 then val = val + __u32mod end
+  mem[addr / 4] = val
 end
 W.mem_read8_unchecked = __mem_read8_unchecked
 W.mem_read16_unchecked = __mem_read16_unchecked

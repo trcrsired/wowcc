@@ -91,8 +91,8 @@ Options (initial set; extend deliberately):
   variants still zero memory), matching WAVM without memtag enabled.
   `-fno-sanitize=memtag` explicitly disables it (the default).
 - `-fno-bounds-check`, `--no-bounds-check` — experimental unsafe memory
-  mode: omit linear-memory bounds checks in generated loads/stores and trust
-  declared Wasm alignment for direct word accesses (UB for out-of-bounds or
+  mode: omit linear-memory bounds checks and alignment checks in generated
+  word loads/stores, using direct cell access (UB for out-of-bounds or
   misaligned accesses).
 - `-O0`, `-O1`, `-O2`, `-O3`, `-O...` — accepted and currently ignored.
 - `--check` — parse and validate only, no output.

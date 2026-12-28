@@ -1,3 +1,6 @@
+#include <cstddef>
+#include <cstdint>
+
 namespace
 {
 
@@ -9,45 +12,45 @@ extern "C"
 {
 
 __attribute__((export_name("hello")))
-int hello(int x)
+::std::int_least32_t hello(::std::int_least32_t x)
 {
-	return x * 3 + 7;
+	return static_cast<::std::int_least32_t>(x * 3 + 7);
 }
 
 __attribute__((export_name("checksum")))
-int checksum(int seed)
+::std::int_least32_t checksum(::std::uint_least32_t seed)
 {
-	unsigned x = static_cast<unsigned>(seed);
-	for (int i = 0; i < 16; ++i)
+	::std::uint_least32_t x = seed;
+	for (::std::size_t i{}; i != 16; ++i)
 	{
 		x = x * 1664525u + 1013904223u;
 		x ^= x >> 7;
 	}
-	return static_cast<int>(x);
+	return static_cast<::std::int_least32_t>(x);
 }
 
 __attribute__((export_name("message_ptr")))
-int message_ptr()
+::std::size_t message_ptr()
 {
-	return static_cast<int>(reinterpret_cast<unsigned long>(hello_message));
+	return reinterpret_cast<::std::size_t>(hello_message);
 }
 
 __attribute__((export_name("message_len")))
-int message_len()
+::std::size_t message_len()
 {
-	return static_cast<int>(sizeof(hello_message) - 1);
+	return sizeof(hello_message) - 1;
 }
 
 __attribute__((export_name("sum_i32")))
-int sum_i32(int addr, int n)
+::std::int_least32_t sum_i32(::std::size_t addr, ::std::size_t n)
 {
-	int const *p = reinterpret_cast<int const *>(static_cast<unsigned long>(addr));
-	int s = 0;
-	for (int i = 0; i < n; ++i)
+	::std::int_least32_t const *p = reinterpret_cast<::std::int_least32_t const *>(addr);
+	::std::uint_least32_t s{};
+	for (::std::size_t i{}, count{n}; i != count; ++i)
 	{
-		s += p[i];
+		s += static_cast<::std::uint_least32_t>(p[i]);
 	}
-	return s;
+	return static_cast<::std::int_least32_t>(s);
 }
 
 }

@@ -1,12 +1,16 @@
 # WoW WebAssembly proof-of-concept AddOns
 
-This directory contains three WoW AddOns used as a proof of concept:
+This directory contains four WoW AddOns used as a proof of concept:
 
 1. `HelloCpp` — minimal C++ → WebAssembly → pure Lua 5.1 AddOn.
 2. `HelloWorld` — C++ `fast_io::io::print(fast_io::out(), ...)` routed through
    a host-implemented WASI `fd_write` syscall and printed to the chat frame.
 3. `WowccBench` — C++/fast_io workloads and Lua baselines, including
    linear-memory, container, and Lua-table GC benchmarks.
+4. `FastioFstream` — unmodified fast_io
+   `examples/0007.legacy/construct_fstream_from_syscall.cc` compiled as a
+   complete WASI program (`_start` → `main`) with host WASI preview1 syscalls
+   backed by a `WowccFstreamDB` SavedVariables pseudo filesystem.
 
 The goal is to show that existing C/C++/WebAssembly code can run inside the
 World of Warcraft AddOn sandbox through `wowcc-wasm2lua`, and to provide data
@@ -39,6 +43,12 @@ examples/wow-wasm-poc/
     HelloWorldModule.lua       # generated module, exports ns.wasm2lua.HelloWorld
     HelloWorldWrapper.lua      # implements fd_write and prints stdout to chat
     rebuild.sh
+  FastioFstream/
+    FastioFstream.toc
+    FastioFstream.wasm         # unmodified fast_io fstream example, WASI _start
+    FastioFstreamModule.lua    # generated module, exports ns.wasm2lua.FastioFstream
+    FastioFstreamWrapper.lua   # WASI preview1 syscalls + SavedVariables pseudo FS
+    rebuild.sh
   WowccBench/
     WowccBench.cpp
     WowccBench.toc
@@ -53,7 +63,7 @@ copied directly into a WoW client without rebuilding.
 
 ## Install and run
 
-Copy `HelloCpp/`, `HelloWorld/`, and `WowccBench/` into:
+Copy `HelloCpp/`, `HelloWorld/`, `FastioFstream/`, and `WowccBench/` into:
 
 ```text
 World of Warcraft/_ptr_/Interface/AddOns/
@@ -68,6 +78,9 @@ Then in WoW PTR:
    prints the captured stdout to the chat frame.
 5. Run `/wowccbench` or click **Relaunch Benchmark** in the bridge window.
 6. Run `/wowccbench dump` for the live WoW `bit`/`math` capability dump.
+7. Run `/fastiofstream` to execute the fast_io `std::ofstream`/`FILE*` example;
+   its `posix_file.txt` output is stored in `WowccFstreamDB.files` and shown in
+   the window.
 
 Both UIs are movable and show copyable text in a multiline `EditBox`. No
 work runs at login/reload; the benchmark UI is only created when requested.
@@ -79,6 +92,12 @@ To rebuild these examples, download the latest compiler from
 on Windows MSVC, the required sysroot is
 [trcrsired/windows-msvc-sysroot](https://github.com/trcrsired/windows-msvc-sysroot).
 
+- `FastioFstream` compiles `fast_io/examples/0007.legacy/construct_fstream_from_syscall.cc`
+  unchanged with the libc WASI startup (`_start` calls `main`), exports
+  `_start`, and implements the imported WASI preview1 syscalls
+  (`environ_*`, `clock_time_get`, `fd_*`, `path_open`, `proc_exit`) in the
+  wrapper; the pseudo filesystem is stored in the addon's SavedVariables table
+  `WowccFstreamDB`
 - `HelloWorld` exports the WASI entrypoint `_start()` and uses `::fast_io::io::print(::fast_io::out(), "Hello World\n")`;
   the wasm module imports only `wasi_snapshot_preview1.fd_write`, and
   `HelloWorldWrapper.lua` implements that syscall against the module's linear

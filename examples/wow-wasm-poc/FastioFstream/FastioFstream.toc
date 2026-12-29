@@ -1,0 +1,9 @@
+## Interface: 120200, 120107
+## Title: FastioFstream
+## Notes: fast_io construct_fstream_from_syscall.cc compiled to WASI WebAssembly, running with a SavedVariables-backed pseudo filesystem
+## Author: wowcc
+## Version: 0.1.0
+## SavedVariables: WowccFstreamDB
+
+FastioFstreamModule.lua
+FastioFstreamWrapper.lua

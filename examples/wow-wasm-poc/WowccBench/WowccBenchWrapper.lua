@@ -225,10 +225,10 @@ local function run_benchmark()
 		results[#results + 1] = format_result("arith_loop", gen_arith_ms, hand_arith_ms, ARITH_N)
 
 		local wasm_cells = count_wasm_cells(mem)
-		results[#results + 1] = string.format("memory: wasm=%d bytes (%d pages), cells=%d",
+		results[#results + 1] = string.format("memory: wasm=%.0f bytes (%.0f pages), cells=%.0f",
 			mem.len, math.floor(mem.len / 65536), wasm_cells)
 
-		results[#results + 1] = string.format("results: sum=%d arith=%d", gen_sum, gen_arith_value)
+		results[#results + 1] = string.format("results: sum=%.0f arith=%.0f", gen_sum, gen_arith_value)
 		local div4_ns, mul4_ns, mod4_ns, rshift_ns, band_ns = run_index_microbench()
 		results[#results + 1] = string.format("index_ops: div4=%.1f ns, mul4=%.1f ns, mod4=%.1f ns, bit.rshift=%.1f ns, bit.band=%.1f ns",
 			div4_ns, mul4_ns, mod4_ns, rshift_ns, band_ns)
@@ -455,16 +455,16 @@ local function run_benchmark()
 		results[#results + 1] = format_trials("deque_sum_loop", deque_sum_times)
 		results[#results + 1] = format_trials("lua_table_push_back_0_to_n", lua_push_times_simple)
 		results[#results + 1] = format_trials("lua_table_sum_loop", lua_sum_times_simple)
-		results[#results + 1] = string.format("results_simple: sum=%d", simple_expected)
+		results[#results + 1] = string.format("results_simple: sum=%.0f", simple_expected)
 		results[#results + 1] = format_trials("lua_table_push_back", lua_push_times)
 		results[#results + 1] = format_trials("lua_table_append_only", lua_append_only_times)
 		results[#results + 1] = string.format("table_churn: tables=%d reps=%d", CHURN_N, CHURN_REPS)
 		results[#results + 1] = format_trials("lua_table_churn", lua_churn_times)
 		results[#results + 1] = format_trials("wasm_churn_no_tables", wasm_churn_times)
 		local vec_cells = count_wasm_cells(vmem)
-		results[#results + 1] = string.format("memory_vec: wasm=%d bytes (%d pages), cells=%d",
+		results[#results + 1] = string.format("memory_vec: wasm=%.0f bytes (%.0f pages), cells=%.0f",
 			vmem.len, math.floor(vmem.len / 65536), vec_cells)
-		results[#results + 1] = string.format("results_vec: push_sum=%d reserve_cap=%d churn=%d",
+		results[#results + 1] = string.format("results_vec: push_sum=%.0f reserve_cap=%.0f churn=%.0f",
 			vec_sum, reserve_cap, wasm_churn_sum)
 	end)
 

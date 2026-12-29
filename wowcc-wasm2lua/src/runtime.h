@@ -37,24 +37,40 @@ end
 W.u32 = __u32
 W.i32 = __i32
 
-local function __bit_result_u32(r)
+local function __band(a, b)
+  local r = __bit_band(a, b)
   if r < 0 then return r + __u32mod end
   return r
 end
-local function __band(a, b) return __bit_result_u32(__bit_band(a, b)) end
-local function __bor(a, b) return __bit_result_u32(__bit_bor(a, b)) end
-local function __bxor(a, b) return __bit_result_u32(__bit_bxor(a, b)) end
-local function __bnot(a) return __MAXU32 - __u32(a) end
+local function __bor(a, b)
+  local r = __bit_bor(a, b)
+  if r < 0 then return r + __u32mod end
+  return r
+end
+local function __bxor(a, b)
+  local r = __bit_bxor(a, b)
+  if r < 0 then return r + __u32mod end
+  return r
+end
+local function __bnot(a)
+  local r = __bit_bxor(a, __MAXU32)
+  if r < 0 then return r + __u32mod end
+  return r
+end
 W.band = __bit_band
 W.bor = __bit_bor
 W.bxor = __bit_bxor
 W.bnot = __bnot
 
 local function __shl(a, c)
-  return __bit_result_u32(__bit_lshift(a, c))
+  local r = __bit_lshift(a, c)
+  if r < 0 then return r + __u32mod end
+  return r
 end
 local function __shr_u(a, c)
-  return __bit_result_u32(__bit_rshift(a, c))
+  local r = __bit_rshift(a, c)
+  if r < 0 then return r + __u32mod end
+  return r
 end
 local function __shr_s(a, c)
   c = __u32(c) % 32
@@ -92,9 +108,11 @@ local function __clz32(a)
   return n
 end
 local function __ctz32(a)
-  a = __u32(a)
+  if a < 0 then a = a + __u32mod end
+  if a % 2 ~= 0 then return 0 end
   if a == 0 then return 32 end
-  local n = 0
+  local n = 1
+  a = a / 2
   while a % 2 == 0 do
     a = a / 2
     n = n + 1
@@ -202,29 +220,22 @@ local function __i64_neg(al, ah)
   return l, h
 end
 local function __i64_mul(al, ah, bl, bh)
-  local a0 = al % 65536
-  local a1 = (al - a0) / 65536
-  local a2 = ah % 65536
-  local a3 = (ah - a2) / 65536
-  local b0 = bl % 65536
-  local b1 = (bl - b0) / 65536
-  local b2 = bh % 65536
-  local b3 = (bh - b2) / 65536
+  -- 26-bit limbs: all partial sums stay below 2^53, so doubles are exact.
+  local a0 = al % 67108864
+  local a1 = (al - a0) / 67108864 + (ah % 1048576) * 64
+  local a2 = math.floor(ah / 1048576)
+  local b0 = bl % 67108864
+  local b1 = (bl - b0) / 67108864 + (bh % 1048576) * 64
+  local b2 = math.floor(bh / 1048576)
   local t0 = a0 * b0
-  local t1 = a0 * b1 + a1 * b0
-  local t2 = a0 * b2 + a1 * b1 + a2 * b0
-  local t3 = a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0
-  local r0 = t0 % 65536
-  local c = math.floor(t0 / 65536)
-  t1 = t1 + c
-  local r1 = t1 % 65536
-  c = math.floor(t1 / 65536)
-  t2 = t2 + c
-  local r2 = t2 % 65536
-  c = math.floor(t2 / 65536)
-  t3 = t3 + c
-  local r3 = t3 % 65536
-  return r0 + r1 * 65536, r2 + r3 * 65536
+  local r0 = t0 % 67108864
+  local t1 = a0 * b1 + a1 * b0 + math.floor(t0 / 67108864)
+  local r1 = t1 % 67108864
+  local t2 = a0 * b2 + a1 * b1 + a2 * b0 + math.floor(t1 / 67108864)
+  local r2 = t2 % 67108864
+  local lo = r0 + (r1 % 64) * 67108864
+  local hi = math.floor(r1 / 64) + (r2 % 4096) * 1048576
+  return lo, hi
 end
 local function __u64_add_lanes(al, ah, bl, bh)
   local l = al + bl
@@ -347,33 +358,61 @@ W.i64_mul_wide_u = __i64_mul_wide_u
 W.i64_mul_wide_s = __i64_mul_wide_s
 
 local function __i64_band(al, ah, bl, bh)
-  return __band(al, bl), __band(ah, bh)
+  local l = __bit_band(al, bl)
+  if l < 0 then l = l + __u32mod end
+  local h = __bit_band(ah, bh)
+  if h < 0 then h = h + __u32mod end
+  return l, h
 end
 local function __i64_bor(al, ah, bl, bh)
-  return __bor(al, bl), __bor(ah, bh)
+  local l = __bit_bor(al, bl)
+  if l < 0 then l = l + __u32mod end
+  local h = __bit_bor(ah, bh)
+  if h < 0 then h = h + __u32mod end
+  return l, h
 end
 local function __i64_bxor(al, ah, bl, bh)
-  return __bxor(al, bl), __bxor(ah, bh)
+  local l = __bit_bxor(al, bl)
+  if l < 0 then l = l + __u32mod end
+  local h = __bit_bxor(ah, bh)
+  if h < 0 then h = h + __u32mod end
+  return l, h
 end
 local function __i64_shl(al, ah, cl, ch)
   local c = cl % 64
   if c == 0 then return al, ah end
   if c < 32 then
-    local nl = __shl(al, c)
-    local nh = __u32(__shl(ah, c) + __shr_u(al, 32 - c))
+    local nl = __bit_lshift(al, c)
+    if nl < 0 then nl = nl + __u32mod end
+    local x = __bit_lshift(ah, c)
+    if x < 0 then x = x + __u32mod end
+    local y = __bit_rshift(al, 32 - c)
+    if y < 0 then y = y + __u32mod end
+    local nh = x + y
+    if nh >= __u32mod then nh = nh - __u32mod end
     return nl, nh
   end
-  return 0, __shl(al, c - 32)
+  local nh = __bit_lshift(al, c - 32)
+  if nh < 0 then nh = nh + __u32mod end
+  return 0, nh
 end
 local function __i64_shr_u(al, ah, cl, ch)
   local c = cl % 64
   if c == 0 then return al, ah end
   if c < 32 then
-    local nl = __u32(__shr_u(al, c) + __shl(ah, 32 - c))
-    local nh = __shr_u(ah, c)
+    local x = __bit_rshift(al, c)
+    if x < 0 then x = x + __u32mod end
+    local y = __bit_lshift(ah, 32 - c)
+    if y < 0 then y = y + __u32mod end
+    local nl = x + y
+    if nl >= __u32mod then nl = nl - __u32mod end
+    local nh = __bit_rshift(ah, c)
+    if nh < 0 then nh = nh + __u32mod end
     return nl, nh
   end
-  return __shr_u(ah, c - 32), 0
+  local nl = __bit_rshift(ah, c - 32)
+  if nl < 0 then nl = nl + __u32mod end
+  return nl, 0
 end
 local function __i64_shr_s(al, ah, cl, ch)
   local c = cl % 64
@@ -891,66 +930,112 @@ end
 local function __mem_read8(mem, addr)
   local b = addr % 4
   local v = mem[(addr - b) * 0.25]
-  return math.floor(v / (2 ^ (b * 8))) % 256
+  if b == 0 then
+    return v % 256
+  elseif b == 1 then
+    return math.floor(v / 256) % 256
+  elseif b == 2 then
+    return math.floor(v / 65536) % 256
+  end
+  return math.floor(v / 16777216)
 end
 local function __mem_write8(mem, addr, val)
-  val = __u32(val) % 256
+  val = val % 256
   local b = addr % 4
   local cell = (addr - b) * 0.25
   local old = mem[cell]
-  local factor = 2 ^ (b * 8)
-  local oldb = math.floor(old / factor) % 256
-  local nv = old - oldb * factor + val * factor
-  mem[cell] = nv % __u32mod
+  if b == 0 then
+    mem[cell] = old - old % 256 + val
+  elseif b == 1 then
+    local oldb = math.floor(old / 256) % 256
+    mem[cell] = old - oldb * 256 + val * 256
+  elseif b == 2 then
+    local oldb = math.floor(old / 65536) % 256
+    mem[cell] = old - oldb * 65536 + val * 65536
+  else
+    local oldb = math.floor(old / 16777216)
+    mem[cell] = old - oldb * 16777216 + val * 16777216
+  end
 end
 local function __mem_read16(mem, addr)
   return __mem_read8(mem, addr) + __mem_read8(mem, addr + 1) * 256
 end
 local function __mem_write16(mem, addr, val)
-  val = __u32(val)
+  val = val % __u32mod
   __mem_write8(mem, addr, val % 256)
   __mem_write8(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32(mem, addr)
-  if addr % 4 == 0 then
+  local b = addr % 4
+  if b == 0 then
     return mem[addr * 0.25]
   end
-  return __mem_read8(mem, addr)
-    + __mem_read8(mem, addr + 1) * 256
-    + __mem_read8(mem, addr + 2) * 65536
-    + __mem_read8(mem, addr + 3) * 16777216
+  local cell = (addr - b) * 0.25
+  local v0 = mem[cell]
+  local v1 = mem[cell + 1]
+  if b == 1 then
+    return math.floor(v0 / 256) + (v1 % 256) * 16777216
+  elseif b == 2 then
+    return math.floor(v0 / 65536) + (v1 % 65536) * 65536
+  end
+  return math.floor(v0 / 16777216) + (v1 % 16777216) * 256
 end
 local function __mem_write32(mem, addr, val)
-  val = __u32(val)
-  if addr % 4 == 0 then
+  val = val % __u32mod
+  local b = addr % 4
+  if b == 0 then
     mem[addr * 0.25] = val
     return
   end
-  __mem_write8(mem, addr, val % 256)
-  __mem_write8(mem, addr + 1, math.floor(val / 256) % 256)
-  __mem_write8(mem, addr + 2, math.floor(val / 65536) % 256)
-  __mem_write8(mem, addr + 3, math.floor(val / 16777216) % 256)
+  local cell = (addr - b) * 0.25
+  local old0 = mem[cell]
+  local old1 = mem[cell + 1]
+  if b == 1 then
+    mem[cell] = (old0 % 256) + (val % 16777216) * 256
+    mem[cell + 1] = old1 - (old1 % 256) + math.floor(val / 16777216)
+  elseif b == 2 then
+    mem[cell] = (old0 % 65536) + (val % 65536) * 65536
+    mem[cell + 1] = old1 - (old1 % 65536) + math.floor(val / 65536)
+  else
+    mem[cell] = (old0 % 16777216) + (val % 256) * 16777216
+    mem[cell + 1] = old1 - (old1 % 16777216) + math.floor(val / 256)
+  end
 end
 local function __mem_read8_unchecked(mem, addr)
   local b = addr % 4
   local v = mem[(addr - b) * 0.25]
-  return math.floor(v / (2 ^ (b * 8))) % 256
+  if b == 0 then
+    return v % 256
+  elseif b == 1 then
+    return math.floor(v / 256) % 256
+  elseif b == 2 then
+    return math.floor(v / 65536) % 256
+  end
+  return math.floor(v / 16777216)
 end
 local function __mem_write8_unchecked(mem, addr, val)
-  val = __u32(val) % 256
+  val = val % 256
   local b = addr % 4
   local cell = (addr - b) * 0.25
   local old = mem[cell]
-  local factor = 2 ^ (b * 8)
-  local oldb = math.floor(old / factor) % 256
-  local nv = old - oldb * factor + val * factor
-  mem[cell] = nv % __u32mod
+  if b == 0 then
+    mem[cell] = old - old % 256 + val
+  elseif b == 1 then
+    local oldb = math.floor(old / 256) % 256
+    mem[cell] = old - oldb * 256 + val * 256
+  elseif b == 2 then
+    local oldb = math.floor(old / 65536) % 256
+    mem[cell] = old - oldb * 65536 + val * 65536
+  else
+    local oldb = math.floor(old / 16777216)
+    mem[cell] = old - oldb * 16777216 + val * 16777216
+  end
 end
 local function __mem_read16_unchecked(mem, addr)
   return __mem_read8_unchecked(mem, addr) + __mem_read8_unchecked(mem, addr + 1) * 256
 end
 local function __mem_write16_unchecked(mem, addr, val)
-  val = __u32(val)
+  val = val % __u32mod
   __mem_write8_unchecked(mem, addr, val % 256)
   __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
 end
@@ -960,24 +1045,35 @@ local function __mem_read32_unchecked(mem, addr)
     return mem[addr * 0.25]
   end
   local cell = (addr - b) * 0.25
-  local factor = 2 ^ (b * 8)
-  local lo = math.floor(mem[cell] / factor)
-  local hi = mem[cell + 1] % factor
-  return lo + hi * 2 ^ (32 - b * 8)
+  local v0 = mem[cell]
+  local v1 = mem[cell + 1]
+  if b == 1 then
+    return math.floor(v0 / 256) + (v1 % 256) * 16777216
+  elseif b == 2 then
+    return math.floor(v0 / 65536) + (v1 % 65536) * 65536
+  end
+  return math.floor(v0 / 16777216) + (v1 % 16777216) * 256
 end
 local function __mem_write32_unchecked(mem, addr, val)
-  val = __u32(val)
+  val = val % __u32mod
   local b = addr % 4
   if b == 0 then
     mem[addr * 0.25] = val
     return
   end
   local cell = (addr - b) * 0.25
-  local factor = 2 ^ (b * 8)
-  local lo_bits = 32 - b * 8
-  local lo_mod = 2 ^ lo_bits
-  mem[cell] = (mem[cell] % factor) + (val % lo_mod) * factor
-  mem[cell + 1] = mem[cell + 1] - (mem[cell + 1] % factor) + math.floor(val / lo_mod)
+  local old0 = mem[cell]
+  local old1 = mem[cell + 1]
+  if b == 1 then
+    mem[cell] = (old0 % 256) + (val % 16777216) * 256
+    mem[cell + 1] = old1 - (old1 % 256) + math.floor(val / 16777216)
+  elseif b == 2 then
+    mem[cell] = (old0 % 65536) + (val % 65536) * 65536
+    mem[cell + 1] = old1 - (old1 % 65536) + math.floor(val / 65536)
+  else
+    mem[cell] = (old0 % 16777216) + (val % 256) * 16777216
+    mem[cell + 1] = old1 - (old1 % 16777216) + math.floor(val / 256)
+  end
 end
 W.mem_read8_unchecked = __mem_read8_unchecked
 W.mem_read16_unchecked = __mem_read16_unchecked
@@ -1417,84 +1513,108 @@ local function __simd_byte(v, off)
   return math.floor(__u32(v) / (2 ^ (off * 8))) % 256
 end
 local function __simd_i8x16_eq(a, b)
-  local r = 0
-  local p = 1
-  for i = 0, 3 do
-    if math.floor(a / p) % 256 == math.floor(b / p) % 256 then
-      r = r + 255 * p
-    end
-    p = p * 256
-  end
-  return r
+  local a0 = a % 256
+  local a1 = math.floor(a / 256) % 256
+  local a2 = math.floor(a / 65536) % 256
+  local a3 = math.floor(a / 16777216)
+  local b0 = b % 256
+  local b1 = math.floor(b / 256) % 256
+  local b2 = math.floor(b / 65536) % 256
+  local b3 = math.floor(b / 16777216)
+  return (a0 == b0 and 255 or 0)
+    + (a1 == b1 and 65280 or 0)
+    + (a2 == b2 and 16711680 or 0)
+    + (a3 == b3 and 4278190080 or 0)
 end
 local function __simd_i8x16_ne(a, b)
   return 4294967295 - __simd_i8x16_eq(a, b)
 end
-local function __simd_i8x16_cmp(a, b, signed, lt)
-  local r = 0
-  local p = 1
-  for i = 0, 3 do
-    local x = math.floor(a / p) % 256
-    local y = math.floor(b / p) % 256
-    if signed then
-      if x >= 128 then x = x - 256 end
-      if y >= 128 then y = y - 256 end
-    end
-    local take = false
-    if lt then
-      take = x < y
-    else
-      take = x >= y
-    end
-    if take then
-      r = r + 255 * p
-    end
-    p = p * 256
-  end
-  return r
-end
 local function __simd_i8x16_lt_s(a, b)
-  return __simd_i8x16_cmp(a, b, true, true)
+  local a0 = a % 256
+  local a1 = math.floor(a / 256) % 256
+  local a2 = math.floor(a / 65536) % 256
+  local a3 = math.floor(a / 16777216)
+  local b0 = b % 256
+  local b1 = math.floor(b / 256) % 256
+  local b2 = math.floor(b / 65536) % 256
+  local b3 = math.floor(b / 16777216)
+  return (((a0 < b0) ~= ((a0 >= 128) ~= (b0 >= 128))) and 255 or 0)
+    + (((a1 < b1) ~= ((a1 >= 128) ~= (b1 >= 128))) and 65280 or 0)
+    + (((a2 < b2) ~= ((a2 >= 128) ~= (b2 >= 128))) and 16711680 or 0)
+    + (((a3 < b3) ~= ((a3 >= 128) ~= (b3 >= 128))) and 4278190080 or 0)
 end
 local function __simd_i8x16_lt_u(a, b)
-  return __simd_i8x16_cmp(a, b, false, true)
+  local a0 = a % 256
+  local a1 = math.floor(a / 256) % 256
+  local a2 = math.floor(a / 65536) % 256
+  local a3 = math.floor(a / 16777216)
+  local b0 = b % 256
+  local b1 = math.floor(b / 256) % 256
+  local b2 = math.floor(b / 65536) % 256
+  local b3 = math.floor(b / 16777216)
+  return (a0 < b0 and 255 or 0)
+    + (a1 < b1 and 65280 or 0)
+    + (a2 < b2 and 16711680 or 0)
+    + (a3 < b3 and 4278190080 or 0)
 end
 local function __simd_i8x16_gt_s(a, b)
-  return __simd_i8x16_cmp(b, a, true, true)
+  return __simd_i8x16_lt_s(b, a)
 end
 local function __simd_i8x16_gt_u(a, b)
-  return __simd_i8x16_cmp(b, a, false, true)
+  return __simd_i8x16_lt_u(b, a)
 end
 local function __simd_i8x16_ge_s(a, b)
-  return __simd_i8x16_cmp(a, b, true, false)
+  local a0 = a % 256
+  local a1 = math.floor(a / 256) % 256
+  local a2 = math.floor(a / 65536) % 256
+  local a3 = math.floor(a / 16777216)
+  local b0 = b % 256
+  local b1 = math.floor(b / 256) % 256
+  local b2 = math.floor(b / 65536) % 256
+  local b3 = math.floor(b / 16777216)
+  return (((a0 < b0) ~= ((a0 >= 128) ~= (b0 >= 128))) and 0 or 255)
+    + (((a1 < b1) ~= ((a1 >= 128) ~= (b1 >= 128))) and 0 or 65280)
+    + (((a2 < b2) ~= ((a2 >= 128) ~= (b2 >= 128))) and 0 or 16711680)
+    + (((a3 < b3) ~= ((a3 >= 128) ~= (b3 >= 128))) and 0 or 4278190080)
 end
 local function __simd_i8x16_ge_u(a, b)
-  return __simd_i8x16_cmp(a, b, false, false)
+  local a0 = a % 256
+  local a1 = math.floor(a / 256) % 256
+  local a2 = math.floor(a / 65536) % 256
+  local a3 = math.floor(a / 16777216)
+  local b0 = b % 256
+  local b1 = math.floor(b / 256) % 256
+  local b2 = math.floor(b / 65536) % 256
+  local b3 = math.floor(b / 16777216)
+  return (a0 >= b0 and 255 or 0)
+    + (a1 >= b1 and 65280 or 0)
+    + (a2 >= b2 and 16711680 or 0)
+    + (a3 >= b3 and 4278190080 or 0)
 end
 local function __simd_i8x16_le_s(a, b)
-  return __simd_i8x16_cmp(b, a, true, false)
+  return __simd_i8x16_ge_s(b, a)
 end
 local function __simd_i8x16_le_u(a, b)
-  return __simd_i8x16_cmp(b, a, false, false)
+  return __simd_i8x16_ge_u(b, a)
 end
 local function __simd_i8x16_bitmask(a0, a1, a2, a3)
   local r = 0
-  if math.floor(a0 / 128) % 2 == 1 then r = r + 1 end
-  if math.floor(a0 / 32768) % 2 == 1 then r = r + 2 end
-  if math.floor(a0 / 8388608) % 2 == 1 then r = r + 4 end
-  if math.floor(a0 / 2147483648) % 2 == 1 then r = r + 8 end
-  if math.floor(a1 / 128) % 2 == 1 then r = r + 16 end
-  if math.floor(a1 / 32768) % 2 == 1 then r = r + 32 end
-  if math.floor(a1 / 8388608) % 2 == 1 then r = r + 64 end
-  if math.floor(a1 / 2147483648) % 2 == 1 then r = r + 128 end
-  if math.floor(a2 / 128) % 2 == 1 then r = r + 256 end
-  if math.floor(a2 / 32768) % 2 == 1 then r = r + 512 end
-  if math.floor(a2 / 8388608) % 2 == 1 then r = r + 1024 end
-  if math.floor(a2 / 2147483648) % 2 == 1 then r = r + 2048 end
-  if math.floor(a3 / 128) % 2 == 1 then r = r + 4096 end
-  if math.floor(a3 / 32768) % 2 == 1 then r = r + 8192 end
-  if math.floor(a3 / 8388608) % 2 == 1 then r = r + 16384 end
-  if math.floor(a3 / 2147483648) % 2 == 1 then r = r + 32768 end
+  if a0 % 256 >= 128 then r = r + 1 end
+  if math.floor(a0 / 256) % 256 >= 128 then r = r + 2 end
+  if math.floor(a0 / 65536) % 256 >= 128 then r = r + 4 end
+  if a0 >= 2147483648 then r = r + 8 end
+  if a1 % 256 >= 128 then r = r + 16 end
+  if math.floor(a1 / 256) % 256 >= 128 then r = r + 32 end
+  if math.floor(a1 / 65536) % 256 >= 128 then r = r + 64 end
+  if a1 >= 2147483648 then r = r + 128 end
+  if a2 % 256 >= 128 then r = r + 256 end
+  if math.floor(a2 / 256) % 256 >= 128 then r = r + 512 end
+  if math.floor(a2 / 65536) % 256 >= 128 then r = r + 1024 end
+  if a2 >= 2147483648 then r = r + 2048 end
+  if a3 % 256 >= 128 then r = r + 4096 end
+  if math.floor(a3 / 256) % 256 >= 128 then r = r + 8192 end
+  if math.floor(a3 / 65536) % 256 >= 128 then r = r + 16384 end
+  if a3 >= 2147483648 then r = r + 32768 end
   return r
 end
 W.simd_byte = __simd_byte

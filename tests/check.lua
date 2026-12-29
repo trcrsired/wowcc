@@ -316,6 +316,12 @@ do
 	assert_eq("simd i8x16 ops 0", ce.simd_i8x16_ops(0, 1), 308805219)
 	assert_eq("simd i8x16 ops 1", ce.simd_i8x16_ops(2139160320, 2155872257), 2318283127)
 	assert_eq("simd i8x16 ops 2", ce.simd_i8x16_ops(4294967295, 0), 2967388223)
+	local se = load("simd_splat.lua").instantiate({}).exports
+	assert_eq("simd i8x16 splat 0x00", se.splat_mask(0), 0)
+	assert_eq("simd i8x16 splat 0x7f", se.splat_mask(0x7f), 0)
+	assert_eq("simd i8x16 splat 0x80", se.splat_mask(0x80), 65535)
+	assert_eq("simd i8x16 splat 0xff", se.splat_mask(0xff), 65535)
+	assert_eq("simd i8x16 splat 0x81", se.splat_mask(0x81), 65535)
 end
 
 print("wowcc wasm2lua runtime checks passed")

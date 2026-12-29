@@ -21,7 +21,7 @@ struct stack_val
 	u32 reg{};
 	bool unknown{};
 	bool is_i32_const{};
-	i32 i32_const{};
+	u32 i32_const{};
 };
 
 struct ctrl_frame
@@ -58,11 +58,12 @@ class function_lowerer
 {
 public:
 	function_lowerer(wasm_module const &mod, u32 func_index, sz file_size, vec<u32> const &canon,
-					 bool memtag, bool no_bounds_check) throws
+					 vec<u32> const &global_bases, bool memtag, bool no_bounds_check) throws
 		: mod_(mod),
 		  func_index_(func_index),
 		  file_size_(file_size),
 		  canon_(canon),
+		  global_bases_(global_bases),
 		  memtag_(memtag),
 		  no_bounds_check_(no_bounds_check)
 	{
@@ -78,7 +79,12 @@ public:
 		}
 		body_ = &mod_.bodies[body_index];
 		ft_ = mod_.types[mod_.func_type_indices[func_index_]];
-		if (ft_.params.size() > REG_LOCAL_LIMIT)
+		param_regs_ = 0;
+		for (valtype const t : ft_.params)
+		{
+			param_regs_ += value_reg_count(t);
+		}
+		if (param_regs_ > REG_LOCAL_LIMIT)
 		{
 			fail_msg("too many function parameters for Lua 5.1", body_->body_offset);
 		}
@@ -97,12 +103,14 @@ public:
 		}
 		blocks_.push_back(lua_block{});
 		cur_ = 0;
-		next_vreg_ = static_cast<u32>(ft_.params.size());
 		local_bases_.resize(locals_.size());
+		u32 param_slot{};
 		for (sz i{}, n{ft_.params.size()}; i != n; ++i)
 		{
-			local_bases_[i] = static_cast<u32>(i);
+			local_bases_[i] = param_slot;
+			param_slot += value_reg_count(ft_.params[i]);
 		}
+		next_vreg_ = param_slot;
 
 		ctrl_frame ff{};
 		ff.is_function = true;
@@ -114,58 +122,34 @@ public:
 		for (sz i{ft_.params.size()}, n{locals_.size()}; i != n; ++i)
 		{
 			valtype const t{locals_[i]};
-			u32 const dst{alloc_regs(value_reg_count(t))};
+			u32 const count{value_reg_count(t)};
+			u32 const dst{alloc_regs(count)};
 			local_bases_[i] = dst;
-			if (t == valtype::i64)
+			for (u32 k{}; k != count; ++k)
 			{
 				str line;
-				append_reg(line, dst);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64(0, 0)");
-				emit_line(line);
-			}
-			else if (t == valtype::v128)
-			{
-				for (u32 k{}; k != 4; ++k)
-				{
-					str line;
-					append_reg(line, dst + k);
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = 0");
-					emit_line(line);
-				}
-			}
-			else
-			{
-				str line;
-				append_reg(line, dst);
+				append_reg(line, dst + k);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = 0");
 				emit_line(line);
 			}
 		}
 	}
 
-	void handle_i32_mul_add_const(i32 add_const, sz off) throws
+	void handle_i32_mul_add_const(u32 add_const, sz off) throws
 	{
 		stack_val c;
 		pop_expect(valtype::i32, off, c);
 		stack_val a;
 		pop_expect(valtype::i32, off, a);
-		i32 const mul_const{c.i32_const};
+		i32 const mul_const{static_cast<i32>(c.i32_const >= 2147483648u ? c.i32_const - 4294967296u : c.i32_const)};
+		i32 const add_signed{static_cast<i32>(add_const >= 2147483648u ? add_const - 4294967296u : add_const)};
 		u32 const d{alloc_reg()};
 		str line;
 		append_reg(line, d);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
 		append_reg(line, a.reg);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ", mul_const, " + ", add_const, ") % 4294967296");
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ", mul_const, " + ", add_signed, ") % 4294967296");
 		emit_line(line);
-		str wrap;
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, "if ");
-		append_reg(wrap, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, " >= 2147483648 then ");
-		append_reg(wrap, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, " = ");
-		append_reg(wrap, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap)}, " - 4294967296 end");
-		emit_line(wrap);
 		push_val(valtype::i32, d);
 	}
 
@@ -179,13 +163,16 @@ public:
 				fail_msg("instruction after function end", ins.src_offset);
 			}
 			if (ins.op == 0x6C && ip + 2 < n && body_->code[ip + 1].op == 0x41 && body_->code[ip + 2].op == 0x6A &&
-				stack_.size() >= 2 && stack_.back().is_i32_const && stack_.back().i32_const >= -2097152 &&
-				stack_.back().i32_const <= 2097152)
+				stack_.size() >= 2 && stack_.back().is_i32_const &&
+				(stack_.back().i32_const <= 2097152u || stack_.back().i32_const >= 4294967296u - 2097152u))
 			{
-				i32 const add_const{static_cast<i32>(static_cast<u32>(body_->code[ip + 1].imm))};
-				handle_i32_mul_add_const(add_const, ins.src_offset);
-				ip += 2;
-				continue;
+				u32 const add_const{static_cast<u32>(body_->code[ip + 1].imm)};
+				if (add_const <= 2097152u || add_const >= 4294967296u - 2097152u)
+				{
+					handle_i32_mul_add_const(add_const, ins.src_offset);
+					ip += 2;
+					continue;
+				}
 			}
 			handle_instruction(ins);
 		}
@@ -206,28 +193,28 @@ public:
 
 	u32 param_count() const noexcept
 	{
-		return static_cast<u32>(ft_.params.size());
+		return param_regs_;
 	}
 
 	str render() throws
 	{
 		str out;
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\tF[", func_index_, "] = function(");
-		for (sz i{}, n{ft_.params.size()}; i != n; ++i)
+		for (u32 i{}, n{param_regs_}; i != n; ++i)
 		{
 			if (i != 0)
 			{
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, ", ");
 			}
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "v", static_cast<u32>(i));
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "v", i);
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, ")\n");
 		u32 const limit{next_vreg_ < REG_LOCAL_LIMIT ? next_vreg_ : REG_LOCAL_LIMIT};
-		if (limit > ft_.params.size())
+		if (limit > param_regs_)
 		{
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\t\tlocal ");
 			bool first{true};
-			for (u32 i{static_cast<u32>(ft_.params.size())}, n{limit}; i != n; ++i)
+			for (u32 i{param_regs_}, n{limit}; i != n; ++i)
 			{
 				if (!first)
 				{
@@ -335,7 +322,15 @@ private:
 
 	static u32 value_reg_count(valtype t) noexcept
 	{
-		return t == valtype::v128 ? 4u : 1u;
+		if (t == valtype::i64)
+		{
+			return 2u;
+		}
+		if (t == valtype::v128)
+		{
+			return 4u;
+		}
+		return 1u;
 	}
 
 	u32 alloc_regs(u32 count) noexcept
@@ -490,24 +485,35 @@ private:
 		}
 	}
 
+	void append_flat_values(str &out, vec<valtype> const &types, vec<u32> const &bases, bool &first) throws
+	{
+		for (sz i{}, n{types.size()}; i != n; ++i)
+		{
+			u32 const lanes{value_reg_count(types[i])};
+			for (u32 k{}; k != lanes; ++k)
+			{
+				if (!first)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, ", ");
+				}
+				first = false;
+				append_reg(out, bases[i] + k);
+			}
+		}
+	}
+
 	str branch_lines(ctrl_frame const &target, vec<u32> const &regs) throws
 	{
 		str out;
 		if (target.is_function)
 		{
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "return");
-			for (sz i{}, n{regs.size()}; i != n; ++i)
+			bool first{true};
+			if (!regs.is_empty())
 			{
-				if (i == 0)
-				{
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, " ");
-				}
-				else
-				{
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, ", ");
-				}
-				append_reg(out, regs[i]);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, " ");
 			}
+			append_flat_values(out, target.end_types, regs, first);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "\n");
 			return out;
 		}
@@ -528,22 +534,16 @@ private:
 		terminate_line(line);
 	}
 
-	void emit_return_values(vec<u32> const &regs) throws
+	void emit_return_values(vec<valtype> const &types, vec<u32> const &regs) throws
 	{
 		str line;
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "return");
-		for (sz i{}, n{regs.size()}; i != n; ++i)
+		bool first{true};
+		if (!regs.is_empty())
 		{
-			if (i == 0)
-			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " ");
-			}
-			else
-			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			}
-			append_reg(line, regs[i]);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " ");
 		}
+		append_flat_values(line, types, regs, first);
 		terminate_line(line);
 	}
 
@@ -703,7 +703,7 @@ private:
 			return;
 		case 0x41: // i32.const
 		{
-			i32 const value{static_cast<i32>(static_cast<u32>(ins.imm))};
+			u32 const value{static_cast<u32>(ins.imm)};
 			u32 const dst{alloc_reg()};
 			str line;
 			append_reg(line, dst);
@@ -719,11 +719,15 @@ private:
 			u64 const bits{static_cast<u64>(ins.imm)};
 			u32 const lo{static_cast<u32>(bits & 0xFFFFFFFFull)};
 			u32 const hi{static_cast<u32>((bits >> 32) & 0xFFFFFFFFull)};
-			u32 const dst{alloc_reg()};
-			str line;
-			append_reg(line, dst);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64(", lo, ", ", hi, ")");
-			emit_line(line);
+			u32 const dst{alloc_regs(2)};
+			str line1;
+			append_reg(line1, dst);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line1)}, " = ", lo);
+			emit_line(line1);
+			str line2;
+			append_reg(line2, dst + 1);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line2)}, " = ", hi);
+			emit_line(line2);
 			push_val(valtype::i64, dst);
 			return;
 		}
@@ -900,7 +904,7 @@ private:
 		{
 			if (cur_ != -1)
 			{
-				emit_return_values(regs);
+				emit_return_values(f.end_types, regs);
 			}
 			if (ctrl_.size() != 1)
 			{
@@ -1178,11 +1182,16 @@ private:
 			fail_msg("global index out of range", ins.src_offset);
 		}
 		global_desc const &g{mod_.globals[ins.a]};
-		u32 const dst{alloc_reg()};
-		str line;
-		append_reg(line, dst);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __G[", ins.a, "]");
-		emit_line(line);
+		u32 const count{value_reg_count(g.type)};
+		u32 const dst{alloc_regs(count)};
+		u32 const base{global_bases_[ins.a]};
+		for (u32 k{}; k != count; ++k)
+		{
+			str line;
+			append_reg(line, dst + k);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = __G[", base + k, "]");
+			emit_line(line);
+		}
 		push_val(g.type, dst);
 	}
 
@@ -1199,10 +1208,15 @@ private:
 		}
 		stack_val v;
 		pop_expect(g.type, ins.src_offset, v);
-		str line;
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "__G[", ins.a, "] = ");
-		append_reg(line, v.reg);
-		emit_line(line);
+		u32 const count{value_reg_count(g.type)};
+		u32 const base{global_bases_[ins.a]};
+		for (u32 k{}; k != count; ++k)
+		{
+			str line;
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "__G[", base + k, "] = ");
+			append_reg(line, v.reg + k);
+			emit_line(line);
+		}
 	}
 
 	u32 emit_effective_address(u32 addr_reg, u64 offset) throws
@@ -1213,15 +1227,6 @@ private:
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 		append_reg(line, addr_reg);
 		emit_line(line);
-		str wrap_line;
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, "if ");
-		append_reg(wrap_line, ea);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " < 0 then ");
-		append_reg(wrap_line, ea);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " = ");
-		append_reg(wrap_line, ea);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " + 4294967296 end");
-		emit_line(wrap_line);
 		if (offset != 0)
 		{
 			str off_line;
@@ -1243,7 +1248,8 @@ private:
 		stack_val addr;
 		pop_expect(valtype::i32, ins.src_offset, addr);
 		u32 const ea{emit_effective_address(addr.reg, ins.offset)};
-		u32 const dst{alloc_reg()};
+		u32 const result_regs{(ins.op == 0x29 || (ins.op >= 0x30 && ins.op <= 0x35)) ? 2u : 1u};
+		u32 const dst{alloc_regs(result_regs)};
 		str line;
 		switch (ins.op)
 		{
@@ -1279,29 +1285,25 @@ private:
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 				emit_line(line);
 			}
-		{
-			str conv;
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, "if ");
-			append_reg(conv, dst);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, " >= 2147483648 then ");
-			append_reg(conv, dst);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, " = ");
-			append_reg(conv, dst);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(conv)}, " - 4294967296 end");
-			emit_line(conv);
-		}
 			push_val(valtype::i32, dst);
 			break;
 		case 0x29: // i64.load
-			append_reg(line, dst);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64(W_mem_read32(__M, ");
-			append_reg(line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "), W_mem_read32(__M, ");
-			append_reg(line, ea);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4))");
-			emit_line(line);
+		{
+			str l1;
+			append_reg(l1, dst);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, " = W_mem_read32(__M, ");
+			append_reg(l1, ea);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, ")");
+			emit_line(l1);
+			str l2;
+			append_reg(l2, dst + 1);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_mem_read32(__M, ");
+			append_reg(l2, ea);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " + 4)");
+			emit_line(l2);
 			push_val(valtype::i64, dst);
 			break;
+		}
 		case 0x2A: // f32.load
 			append_reg(line, dst);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32_from_bits(W_mem_read32(__M, ");
@@ -1338,7 +1340,7 @@ private:
 				append_reg(l2, tmp);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 128) and (");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " - 256) or ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " + 4294967040) or ");
 				append_reg(l2, tmp);
 				emit_line(l2);
 			}
@@ -1371,7 +1373,7 @@ private:
 				append_reg(l2, tmp);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 32768) and (");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " - 65536) or ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " + 4294901760) or ");
 				append_reg(l2, tmp);
 				emit_line(l2);
 			}
@@ -1400,23 +1402,32 @@ private:
 			append_reg(l2, dst);
 			if (ins.op == 0x30)
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = (");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 128 and (W_u32(");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 128) and (");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ") + 4294967040) or ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " + 4294967040) or ");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", ");
-				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 128 and 4294967295 or 0)");
 			}
 			else
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = ");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", 0)");
 			}
 			emit_line(l2);
+			str l3;
+			append_reg(l3, dst + 1);
+			if (ins.op == 0x30)
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " = (");
+				append_reg(l3, tmp);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " >= 128) and 4294967295 or 0");
+			}
+			else
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " = 0");
+			}
+			emit_line(l3);
 			push_val(valtype::i64, dst);
 			break;
 		}
@@ -1434,23 +1445,32 @@ private:
 			append_reg(l2, dst);
 			if (ins.op == 0x32)
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = (");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 32768 and (W_u32(");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 32768) and (");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ") + 4294901760) or ");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " + 4294901760) or ");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", ");
-				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 32768 and 4294967295 or 0)");
 			}
 			else
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = ");
 				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", 0)");
 			}
 			emit_line(l2);
+			str l3;
+			append_reg(l3, dst + 1);
+			if (ins.op == 0x32)
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " = (");
+				append_reg(l3, tmp);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " >= 32768) and 4294967295 or 0");
+			}
+			else
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " = 0");
+			}
+			emit_line(l3);
 			push_val(valtype::i64, dst);
 			break;
 		}
@@ -1466,21 +1486,22 @@ private:
 			emit_line(l1);
 			str l2;
 			append_reg(l2, dst);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = ");
+			append_reg(l2, tmp);
+			emit_line(l2);
+			str l3;
+			append_reg(l3, dst + 1);
 			if (ins.op == 0x34)
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
-				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", (");
-				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " >= 2147483648) and 4294967295 or 0)");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " = (");
+				append_reg(l3, tmp);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " >= 2147483648) and 4294967295 or 0");
 			}
 			else
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
-				append_reg(l2, tmp);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", 0)");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l3)}, " = 0");
 			}
-			emit_line(l2);
+			emit_line(l3);
 			push_val(valtype::i64, dst);
 			break;
 		}
@@ -1532,14 +1553,14 @@ private:
 				append_reg(l1, ea);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, ", ");
 				append_reg(l1, val.reg);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, "[1])");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, ")");
 				emit_line(l1);
 				str l2;
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, "W_mem_write32(__M, ");
 				append_reg(l2, ea);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " + 4, ");
-				append_reg(l2, val.reg);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, "[2])");
+				append_reg(l2, val.reg + 1);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ")");
 				emit_line(l2);
 			}
 			else if (ins.op == 0x3C)
@@ -1549,7 +1570,7 @@ private:
 				append_reg(l, ea);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ", ");
 				append_reg(l, val.reg);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "[1])");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ")");
 				emit_line(l);
 			}
 			else if (ins.op == 0x3D)
@@ -1559,7 +1580,7 @@ private:
 				append_reg(l, ea);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ", ");
 				append_reg(l, val.reg);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "[1])");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ")");
 				emit_line(l);
 			}
 			else
@@ -1569,7 +1590,7 @@ private:
 				append_reg(l, ea);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ", ");
 				append_reg(l, val.reg);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "[1])");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, ")");
 				emit_line(l);
 			}
 		}
@@ -1616,10 +1637,6 @@ private:
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, "__M[");
 			append_reg(l, ea);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " * 0.25] = ");
-			append_reg(l, val.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " < 0 and ");
-			append_reg(l, val.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l)}, " + 4294967296 or ");
 			append_reg(l, val.reg);
 			emit_line(l);
 		}
@@ -1759,7 +1776,7 @@ private:
 		append_reg(line, dst);
 		if (ins.op == 0x3F)
 		{
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(math.floor(__M.len / 65536))");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = math.floor(__M.len / 65536)");
 			emit_line(line);
 			push_val(valtype::i32, dst);
 		}
@@ -1792,29 +1809,19 @@ private:
 		vec<u32> res_regs(ft.results.size());
 		for (sz i{}, n{res_regs.size()}; i != n; ++i)
 		{
-			res_regs[i] = alloc_reg();
+			res_regs[i] = alloc_regs(value_reg_count(ft.results[i]));
 		}
 		str line;
 		if (res_regs.size() != 0)
 		{
-			for (sz i{}, n{res_regs.size()}; i != n; ++i)
-			{
-				if (i != 0)
-				{
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-				}
-				append_reg(line, res_regs[i]);
-			}
+			bool first{true};
+			append_flat_values(line, ft.results, res_regs, first);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "F[", ins.a, "](");
-		for (sz i{}, n{arg_regs.size()}; i != n; ++i)
 		{
-			if (i != 0)
-			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			}
-			append_reg(line, arg_regs[i]);
+			bool first{true};
+			append_flat_values(line, ft.params, arg_regs, first);
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 		emit_line(line);
@@ -1876,31 +1883,21 @@ private:
 		vec<u32> res_regs(ft.results.size());
 		for (sz i{}, n{res_regs.size()}; i != n; ++i)
 		{
-			res_regs[i] = alloc_reg();
+			res_regs[i] = alloc_regs(value_reg_count(ft.results[i]));
 		}
 		str line;
 		if (res_regs.size() != 0)
 		{
-			for (sz i{}, n{res_regs.size()}; i != n; ++i)
-			{
-				if (i != 0)
-				{
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-				}
-				append_reg(line, res_regs[i]);
-			}
+			bool first{true};
+			append_flat_values(line, ft.results, res_regs, first);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "F[");
 		append_reg(line, fi_reg);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "](");
-		for (sz i{}, n{arg_regs.size()}; i != n; ++i)
 		{
-			if (i != 0)
-			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			}
-			append_reg(line, arg_regs[i]);
+			bool first{true};
+			append_flat_values(line, ft.params, arg_regs, first);
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 		emit_line(line);
@@ -1940,17 +1937,22 @@ private:
 			str line;
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if ");
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " > 2147483647 then ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - 4294967296 elseif ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " < -2147483648 then ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4294967296 end");
+			if (is_sub)
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " < 0 then ");
+				append_reg(line, d);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+				append_reg(line, d);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4294967296 end");
+			}
+			else
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 4294967296 then ");
+				append_reg(line, d);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+				append_reg(line, d);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - 4294967296 end");
+			}
 			emit_line(line);
 		}
 		push_val(valtype::i32, d);
@@ -1958,6 +1960,11 @@ private:
 
 	void gen_binop(valtype in, valtype out, ::fast_io::string_view fn, sz off) throws
 	{
+		if (in == valtype::i64)
+		{
+			gen_i64_binop(fn, off);
+			return;
+		}
 		stack_val b;
 		pop_expect(in, off, b);
 		stack_val a;
@@ -1976,14 +1983,15 @@ private:
 				cval = __builtin_addressof(b);
 				other = __builtin_addressof(a);
 			}
-			if (cval != nullptr && cval->i32_const >= -2097152 && cval->i32_const <= 2097152)
+			if (cval != nullptr && (cval->i32_const <= 2097152u || cval->i32_const >= 4294967296u - 2097152u))
 			{
+				i32 const mul_const{static_cast<i32>(cval->i32_const >= 2147483648u ? cval->i32_const - 4294967296u : cval->i32_const)};
 				u32 const d{alloc_reg()};
 				str line;
 				append_reg(line, d);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 				append_reg(line, other->reg);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ", cval->i32_const);
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ", mul_const);
 				emit_line(line);
 				str mod_line;
 				append_reg(mod_line, d);
@@ -1991,41 +1999,22 @@ private:
 				append_reg(mod_line, d);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(mod_line)}, " % 4294967296");
 				emit_line(mod_line);
-				str wrap_line;
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, "if ");
-				append_reg(wrap_line, d);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " >= 2147483648 then ");
-				append_reg(wrap_line, d);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " = ");
-				append_reg(wrap_line, d);
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(wrap_line)}, " - 4294967296 end");
-				emit_line(wrap_line);
 				push_val(out, d);
 				return;
 			}
 			u32 const d{alloc_reg()};
 			str line;
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if (");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if ");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= -2097152 and ");
-			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " <= 2097152) or (");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " <= 2097152 or ");
 			append_reg(line, b.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= -2097152 and ");
-			append_reg(line, b.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " <= 2097152) then ");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " <= 2097152 then ");
 			append_reg(line, d);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
 			append_reg(line, a.reg);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " * ");
 			append_reg(line, b.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") % 4294967296 if ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 2147483648 then ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
-			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - 4294967296 end else ");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") % 4294967296 else ");
 			append_reg(line, d);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_imul(");
 			append_reg(line, a.reg);
@@ -2063,6 +2052,7 @@ private:
 		append_reg(line, b.reg);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 		emit_line(line);
+		if (!(fn == "shr_s" || fn == "rotl" || fn == "rotr"))
 		{
 			str norm;
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, "if ");
@@ -2074,22 +2064,21 @@ private:
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " + 4294967296 end");
 			emit_line(norm);
 		}
-		{
-			str norm;
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, "if ");
-			append_reg(norm, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " >= 2147483648 then ");
-			append_reg(norm, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " = ");
-			append_reg(norm, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(norm)}, " - 4294967296 end");
-			emit_line(norm);
-		}
 		push_val(valtype::i32, d);
 	}
 
 	void gen_unop(valtype in, valtype out, ::fast_io::string_view fn, sz off) throws
 	{
+		if (in == valtype::i64)
+		{
+			gen_i64_unop(fn, off);
+			return;
+		}
+		if (out == valtype::i64)
+		{
+			gen_to_i64(in, fn, off);
+			return;
+		}
 		stack_val a;
 		pop_expect(in, off, a);
 		u32 const d{alloc_reg()};
@@ -2168,24 +2157,86 @@ private:
 		u32 const d{alloc_reg()};
 		str line;
 		append_reg(line, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
-		if (is_unsigned)
+		if (is_unsigned || op == "==" || op == "~=")
 		{
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "W_u32(");
-			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") ", op, " W_u32(");
-			append_reg(line, b.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
-		}
-		else
-		{
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
 			append_reg(line, a.reg);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " ", op, " ");
 			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") and 1 or 0");
 		}
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") and 1 or 0");
+		else
+		{
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ((");
+			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " ", op, " ");
+			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ") ~= ((");
+			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 2147483648) ~= (");
+			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 2147483648))) and 1 or 0");
+		}
 		emit_line(line);
 		push_val(valtype::i32, d);
+	}
+
+	void gen_i64_binop(::fast_io::string_view fn, sz off) throws
+	{
+		stack_val b;
+		pop_expect(valtype::i64, off, b);
+		stack_val a;
+		pop_expect(valtype::i64, off, a);
+		u32 const d{alloc_regs(2)};
+		str line;
+		append_reg(line, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, d + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_", fn, "(");
+		append_reg(line, a.reg);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, a.reg + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, b.reg);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, b.reg + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
+		emit_line(line);
+		push_val(valtype::i64, d);
+	}
+
+	void gen_i64_unop(::fast_io::string_view fn, sz off) throws
+	{
+		stack_val a;
+		pop_expect(valtype::i64, off, a);
+		u32 const d{alloc_regs(2)};
+		str line;
+		append_reg(line, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, d + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_", fn, "(");
+		append_reg(line, a.reg);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, a.reg + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
+		emit_line(line);
+		push_val(valtype::i64, d);
+	}
+
+	void gen_to_i64(valtype in, ::fast_io::string_view fn, sz off) throws
+	{
+		stack_val a;
+		pop_expect(in, off, a);
+		u32 const d{alloc_regs(2)};
+		str line;
+		append_reg(line, d);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, d + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_", fn, "(");
+		append_reg(line, a.reg);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
+		emit_line(line);
+		push_val(valtype::i64, d);
 	}
 
 	void gen_i64cmp(::fast_io::string_view fn, sz off) throws
@@ -2200,13 +2251,17 @@ private:
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_", fn, "(");
 		append_reg(line, a.reg);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, a.reg + 1);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
 		append_reg(line, b.reg);
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+		append_reg(line, b.reg + 1);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 		emit_line(line);
 		push_val(valtype::i32, d);
 	}
 
-	void gen_const_i32(i32 value, sz off) throws
+	void gen_const_i32(u32 value, sz off) throws
 	{
 		(void)off;
 		u32 const d{alloc_reg()};
@@ -2583,19 +2638,6 @@ private:
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 		append_reg(line, d);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " + 4294967296 end");
-		emit_line(line);
-	}
-
-	void emit_u32_to_signed(u32 d) throws
-	{
-		str line;
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "if ");
-		append_reg(line, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " >= 2147483648 then ");
-		append_reg(line, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
-		append_reg(line, d);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " - 4294967296 end");
 		emit_line(line);
 	}
 
@@ -2999,23 +3041,13 @@ private:
 		{
 			stack_val v;
 			pop_expect(valtype::i32, off, v);
-			u32 const u{alloc_reg()};
-			str lu;
-			append_reg(lu, u);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(lu)}, " = ");
-			append_reg(lu, v.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(lu)}, " < 0 and ");
-			append_reg(lu, v.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(lu)}, " + 4294967296 or ");
-			append_reg(lu, v.reg);
-			emit_line(lu);
 			u32 const d{alloc_regs(4)};
 			for (u32 k{}; k != 4; ++k)
 			{
 				str line;
 				append_reg(line, d + k);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
-				append_reg(line, u);
+				append_reg(line, v.reg);
 				emit_line(line);
 			}
 			push_val(valtype::v128, d);
@@ -3035,7 +3067,6 @@ private:
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 			append_reg(line, a.reg + ins.c);
 			emit_line(line);
-			emit_u32_to_signed(d);
 			push_val(valtype::i32, d);
 			return;
 		}
@@ -3049,23 +3080,13 @@ private:
 			pop_expect(valtype::i32, off, v);
 			stack_val a;
 			pop_expect(valtype::v128, off, a);
-			u32 const u{alloc_reg()};
-			str lu;
-			append_reg(lu, u);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(lu)}, " = ");
-			append_reg(lu, v.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(lu)}, " < 0 and ");
-			append_reg(lu, v.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(lu)}, " + 4294967296 or ");
-			append_reg(lu, v.reg);
-			emit_line(lu);
 			u32 const d{alloc_regs(4)};
 			for (u32 k{}; k != 4; ++k)
 			{
 				str line;
 				append_reg(line, d + k);
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
-				append_reg(line, k == ins.c ? u : a.reg + k);
+				append_reg(line, k == ins.c ? v.reg : a.reg + k);
 				emit_line(line);
 			}
 			push_val(valtype::v128, d);
@@ -3249,29 +3270,14 @@ private:
 			{
 				for (u32 k{}; k != 4; ++k)
 				{
-					str l1;
-					append_reg(l1, d + k);
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, " = ");
-					append_reg(l1, a.reg + k);
-					emit_line(l1);
-					str l1s;
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1s)}, "if ");
-					append_reg(l1s, d + k);
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1s)}, " >= 2147483648 then ");
-					append_reg(l1s, d + k);
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1s)}, " = ");
-					append_reg(l1s, d + k);
-					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1s)}, " - 4294967296 end");
-					emit_line(l1s);
 					str l2;
 					append_reg(l2, d + k);
 					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_shr_s(");
-					append_reg(l2, d + k);
+					append_reg(l2, a.reg + k);
 					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", ");
 					append_reg(l2, count.reg);
 					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ")");
 					emit_line(l2);
-					emit_u32_fix_negative(d + k);
 				}
 			}
 			else
@@ -3371,9 +3377,9 @@ private:
 			append_reg(line, d);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = (");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "[1] == 0 and ");
-			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "[2] == 0) and 1 or 0");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " == 0 and ");
+			append_reg(line, a.reg + 1);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " == 0) and 1 or 0");
 			emit_line(line);
 			push_val(valtype::i32, d);
 			return;
@@ -3643,9 +3649,8 @@ private:
 			u32 const d{alloc_reg()};
 			str line;
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "[1])");
 			emit_line(line);
 			push_val(valtype::i32, d);
 			return;
@@ -3691,9 +3696,9 @@ private:
 			u32 const d{alloc_reg()};
 			str line;
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32(");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32(W_i32(");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "))");
 			emit_line(line);
 			push_val(valtype::f32, d);
 			return;
@@ -3705,9 +3710,9 @@ private:
 			u32 const d{alloc_reg()};
 			str line;
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32(W_u32(");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32(");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "))");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::f32, d);
 			return;
@@ -3729,6 +3734,8 @@ private:
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32(W_i64_to_f64_u(");
 			}
 			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+			append_reg(line, a.reg + 1);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "))");
 			emit_line(line);
 			push_val(valtype::f32, d);
@@ -3744,8 +3751,9 @@ private:
 			u32 const d{alloc_reg()};
 			str line;
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(");
 			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::f64, d);
 			return;
@@ -3757,9 +3765,8 @@ private:
 			u32 const d{alloc_reg()};
 			str line;
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_u32(");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = ");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::f64, d);
 			return;
@@ -3781,6 +3788,8 @@ private:
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64_to_f64_u(");
 			}
 			append_reg(line, a.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+			append_reg(line, a.reg + 1);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::f64, d);
@@ -3806,9 +3815,9 @@ private:
 			u32 const d{alloc_reg()};
 			str line;
 			append_reg(line, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i32(W_f32_to_bits(");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f32_to_bits(");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "))");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::i32, d);
 			return;
@@ -3817,25 +3826,15 @@ private:
 		{
 			stack_val a;
 			pop_expect(valtype::f64, off, a);
-			u32 const lo{alloc_reg()};
-			u32 const hi{alloc_reg()};
-			u32 const d{alloc_reg()};
+			u32 const d{alloc_regs(2)};
 			str l1;
-			append_reg(l1, lo);
+			append_reg(l1, d);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, ", ");
-			append_reg(l1, hi);
+			append_reg(l1, d + 1);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, " = W_f64_to_bits(");
 			append_reg(l1, a.reg);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l1)}, ")");
 			emit_line(l1);
-			str l2;
-			append_reg(l2, d);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, " = W_i64(");
-			append_reg(l2, lo);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ", ");
-			append_reg(l2, hi);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(l2)}, ")");
-			emit_line(l2);
 			push_val(valtype::i64, d);
 			return;
 		}
@@ -3862,9 +3861,9 @@ private:
 			append_reg(line, d);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_f64_from_bits(");
 			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "[1], ");
-			append_reg(line, a.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, "[2])");
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+			append_reg(line, a.reg + 1);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::f64, d);
 			return;
@@ -3925,12 +3924,22 @@ private:
 			pop_expect(valtype::i64, off, blo);
 			pop_expect(valtype::i64, off, ahi);
 			pop_expect(valtype::i64, off, alo);
-			u32 const dlo{alloc_reg()};
-			u32 const dhi{alloc_reg()};
+			u32 const dlo{alloc_regs(2)};
+			u32 const dhi{alloc_regs(2)};
 			str line;
-			append_reg(line, dlo);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			append_reg(line, dhi);
+			auto append_lhs{[&](u32 const reg, bool &f) {
+				if (!f)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+				}
+				f = false;
+				append_reg(line, reg);
+			}};
+			bool first{true};
+			append_lhs(dlo, first);
+			append_lhs(dlo + 1, first);
+			append_lhs(dhi, first);
+			append_lhs(dhi + 1, first);
 			if (ins.op == 0xFC13)
 			{
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64_add128(");
@@ -3939,13 +3948,23 @@ private:
 			{
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64_sub128(");
 			}
-			append_reg(line, alo.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			append_reg(line, ahi.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			append_reg(line, blo.reg);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			append_reg(line, bhi.reg);
+			bool first_arg{true};
+			auto append_arg{[&](u32 const reg) {
+				if (!first_arg)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+				}
+				first_arg = false;
+				append_reg(line, reg);
+			}};
+			append_arg(alo.reg);
+			append_arg(alo.reg + 1);
+			append_arg(ahi.reg);
+			append_arg(ahi.reg + 1);
+			append_arg(blo.reg);
+			append_arg(blo.reg + 1);
+			append_arg(bhi.reg);
+			append_arg(bhi.reg + 1);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::i64, dlo);
@@ -3959,12 +3978,22 @@ private:
 			stack_val a;
 			pop_expect(valtype::i64, off, b);
 			pop_expect(valtype::i64, off, a);
-			u32 const dlo{alloc_reg()};
-			u32 const dhi{alloc_reg()};
+			u32 const dlo{alloc_regs(2)};
+			u32 const dhi{alloc_regs(2)};
 			str line;
-			append_reg(line, dlo);
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
-			append_reg(line, dhi);
+			bool first{true};
+			auto append_lhs{[&](u32 const reg) {
+				if (!first)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+				}
+				first = false;
+				append_reg(line, reg);
+			}};
+			append_lhs(dlo);
+			append_lhs(dlo + 1);
+			append_lhs(dhi);
+			append_lhs(dhi + 1);
 			if (ins.op == 0xFC15)
 			{
 				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, " = W_i64_mul_wide_s(");
@@ -3975,7 +4004,11 @@ private:
 			}
 			append_reg(line, a.reg);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+			append_reg(line, a.reg + 1);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
 			append_reg(line, b.reg);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ", ");
+			append_reg(line, b.reg + 1);
 			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(line)}, ")");
 			emit_line(line);
 			push_val(valtype::i64, dlo);
@@ -4013,6 +4046,8 @@ private:
 	u32 func_index_;
 	sz file_size_;
 	vec<u32> const &canon_;
+	vec<u32> const &global_bases_;
+	u32 param_regs_{};
 	bool memtag_{};
 	bool no_bounds_check_{};
 	func_body const *body_{};
@@ -4046,29 +4081,28 @@ void append_string_literal(str &out, vec<u8> const &bytes)
 	append_bytes_literal(out, bytes, 0, bytes.size());
 }
 
-void append_u64_bits_expr(str &out, u64 bits)
-{
-	u32 const lo{static_cast<u32>(bits & 0xFFFFFFFFull)};
-	u32 const hi{static_cast<u32>((bits >> 32) & 0xFFFFFFFFull)};
-	::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "W_i64(", lo, ", ", hi, ")");
-}
-
-void emit_const_expr(str &out, wasm_module const &mod, const_expr const &e)
+void emit_const_expr(str &out, wasm_module const &mod, vec<u32> const &global_bases, const_expr const &e,
+					 u32 lane = 0)
 {
 	(void)mod;
 	if (e.is_global_get)
 	{
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "__G[", e.global_index, "]");
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)},
+							 "__G[", global_bases[e.global_index] + lane, "]");
 		return;
 	}
 	switch (e.type)
 	{
 	case valtype::i32:
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, static_cast<i32>(static_cast<u32>(e.bits)));
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, static_cast<u32>(e.bits));
 		break;
 	case valtype::i64:
-		append_u64_bits_expr(out, e.bits);
+	{
+		u32 const lo{static_cast<u32>(e.bits & 0xFFFFFFFFull)};
+		u32 const hi{static_cast<u32>((e.bits >> 32) & 0xFFFFFFFFull)};
+		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, lane == 0 ? lo : hi);
 		break;
+	}
 	case valtype::f32:
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(out)}, "W_f32_from_bits(", static_cast<u32>(e.bits), ")");
 		break;
@@ -4733,13 +4767,22 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 		}
 	}
 
+	vec<u32> global_bases(mod.globals.size());
+	u32 global_slots{};
+	for (sz i{}, n{mod.globals.size()}; i != n; ++i)
+	{
+		global_bases[i] = global_slots;
+		valtype const t{mod.globals[i].type};
+		global_slots += t == valtype::i64 ? 2u : (t == valtype::v128 ? 4u : 1u);
+	}
+
 	// Lower all functions first.
 	u32 const imported{mod.imported_func_count};
 	u32 const total_funcs{static_cast<u32>(mod.func_type_indices.size())};
 	vec<str> lowered_funcs(total_funcs);
 	for (u32 fi{imported}, n{total_funcs}; fi != n; ++fi)
 	{
-		function_lowerer lower{mod, fi, 0, canon, opts.memtag, opts.no_bounds_check};
+		function_lowerer lower{mod, fi, 0, canon, global_bases, opts.memtag, opts.no_bounds_check};
 		lower.run();
 		lowered_funcs[fi] = lower.render();
 	}
@@ -4813,7 +4856,23 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 		}
 		case import_kind::global:
 		{
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\t\tif type(__imp) == \"table\" then __imp = __imp.value end\n\t\t__G[", imp_glob_i, "] = __imp\n");
+			u32 const count{e.global_type == valtype::i64 ? 2u : (e.global_type == valtype::v128 ? 4u : 1u)};
+			u32 const base{global_bases[imp_glob_i]};
+			if (count == 1)
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\t\tif type(__imp) == \"table\" then __imp = __imp.value end\n\t\t__G[", base, "] = __imp\n");
+			}
+			else
+			{
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)},
+									 "\t\tif type(__imp) == \"table\" and __imp.value ~= nil then __imp = __imp.value end\n"
+									 "\t\tif type(__imp) ~= \"table\" then error(\"multi-register imported global must be a table\", 0) end\n");
+				for (u32 k{}; k != count; ++k)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)},
+										 "\t\t__G[", base + k, "] = __imp[", k + 1, "]\n");
+				}
+			}
 			++imp_glob_i;
 			break;
 		}
@@ -4857,9 +4916,13 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 		{
 			continue;
 		}
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\t__G[", i, "] = ");
-		emit_const_expr(body, mod, g.init);
-		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\n");
+		u32 const count{g.type == valtype::i64 ? 2u : (g.type == valtype::v128 ? 4u : 1u)};
+		for (u32 k{}; k != count; ++k)
+		{
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\t__G[", global_bases[i] + k, "] = ");
+			emit_const_expr(body, mod, global_bases, g.init, k);
+			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\n");
+		}
 	}
 	// Define functions.
 	for (u32 fi{imported}, n{total_funcs}; fi != n; ++fi)
@@ -4871,7 +4934,7 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 	{
 		elem_segment const &seg{mod.elems[i]};
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\tdo\n\t\tlocal __off = W_u32(");
-		emit_const_expr(body, mod, seg.offset);
+		emit_const_expr(body, mod, global_bases, seg.offset);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, ")\n\t\tlocal __tab = __T[", seg.table_index, "]\n\t\tif __off + ", static_cast<u32>(seg.func_indices.size()), " > __tab.size then W_trap(\"out of bounds table access\") end\n");
 		for (sz j{}, m{seg.func_indices.size()}; j != m; ++j)
 		{
@@ -4888,7 +4951,7 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 			continue;
 		}
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "\tdo\n\t\tlocal __off = W_u32(");
-		emit_const_expr(body, mod, seg.offset);
+		emit_const_expr(body, mod, global_bases, seg.offset);
 		::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, ")\n");
 		sz const chunk{2048};
 		sz const total{seg.bytes.size()};
@@ -4939,16 +5002,39 @@ str emit_lua(wasm_module const &mod, str const &filename, emit_options const &op
 		case export_kind::global:
 		{
 			global_desc const &g{mod.globals[e.index]};
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "setmetatable({}, { __index = function() return __G[", e.index, "] end, __newindex = function(_, v) ");
-			if (g.mut)
+			u32 const count{g.type == valtype::i64 ? 2u : (g.type == valtype::v128 ? 4u : 1u)};
+			u32 const base{global_bases[e.index]};
+			if (count == 1)
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "__G[", e.index, "] = v");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "setmetatable({}, { __index = function() return __G[", base, "] end, __newindex = function(_, v) ");
+				if (g.mut)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "__G[", base, "] = v");
+				}
+				else
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "error(\"immutable global\", 0)");
+				}
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, " end })");
 			}
 			else
 			{
-				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "error(\"immutable global\", 0)");
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "setmetatable({}, { __index = function() local t = {} ");
+				for (u32 k{}; k != count; ++k)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "t[", k + 1, "] = __G[", base + k, "]; ");
+				}
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "return t end, __newindex = function(_, v) ");
+				if (g.mut)
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "for k = 1, ", count, " do __G[", base, " + k - 1] = v[k] end");
+				}
+				else
+				{
+					::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, "error(\"immutable global\", 0)");
+				}
+				::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, " end })");
 			}
-			::fast_io::io::print(::fast_io::ostring_ref_fast_io{__builtin_addressof(body)}, " end })");
 			break;
 		}
 		}

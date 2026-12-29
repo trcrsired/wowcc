@@ -50,7 +50,8 @@ Planned passes:
 3. `lua51` lowering:
    - control-flow structuring / state-machine lowering respecting Lua 5.1
      (no `goto`);
-   - i64 two-lane lowering to helper calls;
+   - i64 two-lane lowering to flattened scalar low/high register pairs and
+     helper calls;
    - bit-operation lowering to WoW `bit` primitives and pure arithmetic
      helper calls or inline ops;
    - memory lowering to flat-cell helpers;

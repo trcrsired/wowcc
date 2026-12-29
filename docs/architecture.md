@@ -92,15 +92,16 @@ Key mapping decisions:
   structured/state-machine scheme; see [`wow-lua-profile.md`](wow-lua-profile.md)
   and [`wasm2lua.md`](wasm2lua.md).
 - **Numbers**: Lua 5.1 has only IEEE-754 doubles. WebAssembly i32 values are
-  canonical signed 32-bit doubles; i64 values are two-lane tables; f32
+  canonical unsigned 32-bit doubles in `[0, 4294967295]`; i64 values are
+  flattened low/high pairs of scalar registers (no per-value tables); f32
   rounding is explicit.
 - **WoW `bit` subset only**: use `bit.band`, `bit.bor`, `bit.bxor`,
   `bit.bnot`, `bit.lshift`, and `bit.rshift` where available; implement
   missing operations (`rotl`, `rotr`, `clz`, `ctz`, `popcnt`, etc.) in pure
   Lua.
-- **Memory**: flat sparse 32-bit cell storage with byte-level read/write helpers and
+- **Memory**: flat dense 32-bit cell storage with byte-level read/write helpers and
   explicit little-endian semantics; bounds and overflow checks on every
-  access.
+  access (unless explicitly disabled with `-fno-bounds-check`).
 - **Self-contained runtime**: generated files carry only the helpers they need
   (or a shared fixed preamble), use only locals, and return a module table.
   They do not touch `_G`, `io`, `os`, `package`, or `debug`.

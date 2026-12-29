@@ -63,21 +63,13 @@ local function u32(x)
 	return x % 4294967296
 end
 
-local function i32(x)
-	x = x % 4294967296
-	if x >= 2147483648 then
-		x = x - 4294967296
-	end
-	return x
-end
-
 local function hand_arith(n, seed)
 	local x = u32(seed)
 	for i = 1, n do
 		x = (x * 1664525 + 1013904223) % 4294967296
 		x = u32(bit.bxor(x, math.floor(x / 128)))
 	end
-	return i32(x)
+	return x
 end
 
 local function format_result(name, gen_ms, hand_ms, count)
@@ -437,7 +429,7 @@ local function run_benchmark()
 
 		local wasm_churn_sum = ve.wasm_churn(CHURN_N)
 		local lua_churn_sum = lua_table_churn()
-		assert(i32(lua_churn_sum) == wasm_churn_sum, "churn checksum mismatch")
+		assert(u32(lua_churn_sum) == wasm_churn_sum, "churn checksum mismatch")
 		local lua_churn_times = measure_trials(function()
 			lua_table_churn()
 		end, CHURN_REPS)

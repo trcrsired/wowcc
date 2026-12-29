@@ -67,14 +67,16 @@ if type(bit) ~= "table" then
 end
 
 local M = 4294967296
-local function i64(x)
-	return { x % M, math.floor(x / M) % M }
+local function i64_lo(x)
+	return x % M
 end
-local function i64_unsigned(t)
-	return t[2] * M + t[1]
+local function i64_hi(x)
+	return math.floor(x / M) % M
 end
-local function i64_signed(t)
-	local lo, hi = t[1], t[2]
+local function i64_unsigned(lo, hi)
+	return hi * M + lo
+end
+local function i64_signed(lo, hi)
 	if hi >= 2147483648 then
 		if lo == 0 then
 			return -((M - hi) * M)
@@ -93,9 +95,9 @@ end
 do
 	local e = load("add.lua").instantiate({}).exports
 	assert_eq("add", e.add(2, 3), 5)
-	assert_eq("add wrap", e.add(-2147483648, -1), 2147483647)
-	assert_eq("add wrap high", e.add(2147483647, 1), -2147483648)
-	assert_eq("add wrap low", e.add(-2147483648, -2147483648), 0)
+	assert_eq("add wrap", e.add(2147483648, 4294967295), 2147483647)
+	assert_eq("add wrap high", e.add(4294967295, 1), 0)
+	assert_eq("add wrap low", e.add(2147483648, 2147483648), 0)
 end
 
 -- Control flow.
@@ -103,7 +105,7 @@ do
 	local e = load("ctrl.lua").instantiate({}).exports
 	assert_eq("f(5)", e.f(5), 6)
 	assert_eq("f(0)", e.f(0), 7)
-	assert_eq("f(-3)", e.f(-3), 7)
+	assert_eq("f(-3)", e.f(4294967293), 7)
 	assert_eq("test", e.test(), 6)
 end
 
@@ -114,11 +116,12 @@ do
 	assert_eq("fib 10", e.fib(10), 55)
 	assert_eq("sw 0", e.sw(0), 10)
 	assert_eq("sw 4", e.sw(4), 50)
-	assert_eq("sw def", e.sw(99), -1)
+	assert_eq("sw def", e.sw(99), 4294967295)
 	assert_eq("bits 0", e.bits(0), 64)
-	assert_eq("bits 0x80000000", e.bits(-2147483648), 32)
-	assert_eq("bits64 1", i64_unsigned(e.bits64(i64(1))), 64)
-	assert_eq("sel", e.sel(-1, 5, 9), 5)
+	assert_eq("bits 0x80000000", e.bits(2147483648), 32)
+	local b64l, b64h = e.bits64(i64_lo(1), i64_hi(1))
+	assert_eq("bits64 1", i64_unsigned(b64l, b64h), 64)
+	assert_eq("sel", e.sel(4294967295, 5, 9), 5)
 	assert_eq("brif", e.brif(11), 1)
 	assert_eq("brif 5", e.brif(5), 2)
 	assert_eq("loop_br", e.loop_br(20), 18)
@@ -127,28 +130,41 @@ end
 -- i64 and floating point conversions/operations.
 do
 	local e = load("fp.lua").instantiate({}).exports
-	assert_eq("div64s", i64_signed(e.div64s(i64(-100), i64(7))), -14)
-	assert_eq("rem64s", i64_signed(e.rem64s(i64(-100), i64(7))), -2)
-	assert_eq("shl64", i64_signed(e.shl64(i64(1), i64(40))), 1099511627776)
-	assert_eq("shr64s", i64_signed(e.shr64s(i64(-16), i64(2))), -4)
-	assert_eq("and64", i64_signed(e.and64(i64(-1), i64(0x123456789))), 4886718345)
-	assert_eq("xor64", i64_signed(e.xor64(i64(-1), i64(0))), -1)
-	assert_eq("cmp64s", e.cmp64s(i64(-1), i64(1)), 1)
-	assert_eq("cmp64u", e.cmp64u(i64(-1), i64(1)), 0)
-	assert_eq("neg64", i64_signed(e.neg64(i64(5))), -5)
-	assert_eq("ext64", i64_signed(e.ext64(-5)), -5)
-	assert_eq("zext64", i64_signed(e.zext64(-1)), 4294967295)
-	assert_eq("wrap64", e.wrap64(i64(0x100000002)), 2)
+	local lo, hi
+	lo, hi = e.div64s(i64_lo(-100), i64_hi(-100), i64_lo(7), i64_hi(7))
+	assert_eq("div64s", i64_signed(lo, hi), -14)
+	lo, hi = e.rem64s(i64_lo(-100), i64_hi(-100), i64_lo(7), i64_hi(7))
+	assert_eq("rem64s", i64_signed(lo, hi), -2)
+	lo, hi = e.shl64(i64_lo(1), i64_hi(1), i64_lo(40), i64_hi(40))
+	assert_eq("shl64", i64_signed(lo, hi), 1099511627776)
+	lo, hi = e.shr64s(i64_lo(-16), i64_hi(-16), i64_lo(2), i64_hi(2))
+	assert_eq("shr64s", i64_signed(lo, hi), -4)
+	lo, hi = e.and64(i64_lo(-1), i64_hi(-1), i64_lo(0x123456789), i64_hi(0x123456789))
+	assert_eq("and64", i64_signed(lo, hi), 4886718345)
+	lo, hi = e.xor64(i64_lo(-1), i64_hi(-1), i64_lo(0), i64_hi(0))
+	assert_eq("xor64", i64_signed(lo, hi), -1)
+	assert_eq("cmp64s", e.cmp64s(i64_lo(-1), i64_hi(-1), i64_lo(1), i64_hi(1)), 1)
+	assert_eq("cmp64u", e.cmp64u(i64_lo(-1), i64_hi(-1), i64_lo(1), i64_hi(1)), 0)
+	lo, hi = e.neg64(i64_lo(5), i64_hi(5))
+	assert_eq("neg64", i64_signed(lo, hi), -5)
+	lo, hi = e.ext64(-5)
+	assert_eq("ext64", i64_signed(lo, hi), -5)
+	lo, hi = e.zext64(-1)
+	assert_eq("zext64", i64_signed(lo, hi), 4294967295)
+	assert_eq("wrap64", e.wrap64(i64_lo(0x100000002), i64_hi(0x100000002)), 2)
 	assert_eq("fops", e.f32ops(1.5, 2.0), 6.25)
 	assert_eq("f64ops", e.f64ops(1.5, 2.0), 6.25)
 	assert_eq("dtof bits", e.bitsi(e.dtof(0.1)), 0x3dcccccd)
-	assert_eq("ftoi", e.ftoi(-3.7), -3)
+	assert_eq("ftoi", e.ftoi(-3.7), 4294967293)
 	assert_eq("ftou", e.ftou(3.7), 3)
-	assert_eq("itof", e.itof(-5), -5)
-	assert_eq("ltof", e.ltof(i64(-123)), -123)
-	assert_eq("ftol", i64_signed(e.ftol(-3.7)), -3)
+	assert_eq("itof", e.itof(4294967291), -5)
+	assert_eq("ltof", e.ltof(i64_lo(-123), i64_hi(-123)), -123)
+	lo, hi = e.ftol(-3.7)
+	assert_eq("ftol", i64_signed(lo, hi), -3)
 	assert_eq("bitsi", e.bitsi(e.bitsf(0x3f800000)), 0x3f800000)
-	assert_eq("bitsl", i64_unsigned(e.bitsl(e.bitsd(i64(0x3ff0000000000000)))), 0x3ff0000000000000)
+	lo, hi = e.bitsd(i64_lo(0x3ff0000000000000), i64_hi(0x3ff0000000000000))
+	lo, hi = e.bitsl(lo, hi)
+	assert_eq("bitsl", i64_unsigned(lo, hi), 0x3ff0000000000000)
 	assert_eq("fnearest", e.fnearest(2.5), 2)
 	assert_eq("fnearest2", e.fnearest(3.5), 4)
 	assert_eq("fsqrt", e.fsqrt(9), 3)
@@ -158,19 +174,19 @@ end
 -- Wide arithmetic.
 do
 	local e = load("wide.lua").instantiate({}).exports
-	local lo, hi = e.add128(i64(-1), i64(0), i64(1), i64(0))
-	assert_eq("add128 lo", i64_unsigned(lo), 0)
-	assert_eq("add128 hi", i64_unsigned(hi), 1)
-	lo, hi = e.sub128(i64(0), i64(1), i64(1), i64(0))
-	assert_eq("sub128 lo", i64_signed(lo), -1)
-	assert_eq("sub128 hi", i64_signed(hi), 0)
-	lo, hi = e.mw_u(i64(-1), i64(-1))
-	assert_eq("mw_u lo", i64_unsigned(lo), 1)
-	assert_eq("mw_u hi0", hi[1], 4294967294)
-	assert_eq("mw_u hi1", hi[2], 4294967295)
-	lo, hi = e.mw_s(i64(-1), i64(2))
-	assert_eq("mw_s lo", i64_signed(lo), -2)
-	assert_eq("mw_s hi", i64_signed(hi), -1)
+	local lol, loh, hil, hih = e.add128(i64_lo(-1), i64_hi(-1), i64_lo(0), i64_hi(0), i64_lo(1), i64_hi(1), i64_lo(0), i64_hi(0))
+	assert_eq("add128 lo", i64_unsigned(lol, loh), 0)
+	assert_eq("add128 hi", i64_unsigned(hil, hih), 1)
+	lol, loh, hil, hih = e.sub128(i64_lo(0), i64_hi(0), i64_lo(1), i64_hi(1), i64_lo(1), i64_hi(1), i64_lo(0), i64_hi(0))
+	assert_eq("sub128 lo", i64_signed(lol, loh), -1)
+	assert_eq("sub128 hi", i64_signed(hil, hih), 0)
+	lol, loh, hil, hih = e.mw_u(i64_lo(-1), i64_hi(-1), i64_lo(-1), i64_hi(-1))
+	assert_eq("mw_u lo", i64_unsigned(lol, loh), 1)
+	assert_eq("mw_u hi0", hil, 4294967294)
+	assert_eq("mw_u hi1", hih, 4294967295)
+	lol, loh, hil, hih = e.mw_s(i64_lo(-1), i64_hi(-1), i64_lo(2), i64_hi(2))
+	assert_eq("mw_s lo", i64_signed(lol, loh), -2)
+	assert_eq("mw_s hi", i64_signed(hil, hih), -1)
 end
 
 -- Memory, bounds traps, grow.
@@ -183,13 +199,13 @@ do
 	assert_eq("unaligned load", n, 0x02030478)
 	assert_eq("load16", e.load16(102), 0x0203)
 	e.store8(103, 0xAA)
-	assert_eq("load8 signed", e.load8(103), -86)
+	assert_eq("load8 signed", e.load8(103), 4294967210)
 	e.storef(200, 3.5)
 	assert_eq("loadf", e.loadf(200), 3.5)
 	e.store(210, 7)
-	local r = e.load64(210)
-	assert_eq("load64 lo", r[1], 7)
-	assert_eq("load64 hi", r[2], 0)
+	local l64, h64 = e.load64(210)
+	assert_eq("load64 lo", l64, 7)
+	assert_eq("load64 hi", h64, 0)
 	local pages = e.size()
 	assert_eq("grow old", e.grow(1), pages)
 	assert_eq("grow new", e.size(), pages + 1)
@@ -215,18 +231,19 @@ do
 	local e = m.instantiate({
 		env = {
 			foo = function(x) return x + 10 end,
-			bar = function(x) return { x[1] + 1, x[2] } end,
+			bar = function(al, ah) return al + 1, ah end,
 		},
 	}).exports
 	assert_eq("callfoo", e.callfoo(5), 16)
-	local r = e.callbar(i64(41))
-	assert_eq("callbar lo", r[1], 42)
+	local cl, ch = e.callbar(i64_lo(41), i64_hi(41))
+	assert_eq("callbar lo", cl, 42)
+	assert_eq("callbar hi", ch, 0)
 end
 do
 	local e = load("tbl.lua").instantiate({}).exports
 	assert_eq("apply sq", e.apply(0, 7), 49)
 	assert_eq("apply cube", e.apply(1, 3), 27)
-	assert_eq("apply oob", e.apply(2, 1), -1)
+	assert_eq("apply oob", e.apply(2, 1), 4294967295)
 end
 do
 	local m = load("tblimp.lua")

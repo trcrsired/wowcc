@@ -81,8 +81,9 @@ Follow [`wow-lua-profile.md`](wow-lua-profile.md) for the target restrictions.
    Functions with many values/locals use Lua locals up to a safe threshold and
    spill the rest to a frame table to respect Lua 5.1's 200-local limit.
 2. **Locals and stack**: parameters are Lua function parameters mapped to
-   virtual registers; non-parameter locals default to zero (i32=0, i64={0,0},
-   f32/f64=0). `tee_local` writes and leaves the value on the stack. Preserve
+   virtual registers; non-parameter locals default to zero (each scalar or
+   flattened i64/v128 lane starts at 0). `tee_local` writes and leaves the
+   value on the stack. Preserve
    overwrite semantics for cached stack expressions; do not alias a stack
    value to a mutable local unless it was copied.
 3. **Control flow**: lower to a state machine with `pc` dispatch (no labels,
@@ -105,21 +106,27 @@ Follow [`wow-lua-profile.md`](wow-lua-profile.md) for the target restrictions.
    correctness). Bounds checks trap with a clear message; address arithmetic
    is modulo 2^32 as unsigned addresses. Data segments are written in `init()`.
 7. **Numeric semantics**:
-   - i32 values are canonical signed 32-bit doubles. Implement all bit ops
-     (`and`, `or`, `xor`, `shl`, `shr_u`, `shr_s`, `rotl`, `rotr`, `clz`,
-     `ctz`, `popcnt`) using WoW's `bit` subset (`bit.band`, `bit.bor`,
-     `bit.bxor`, `bit.bnot`, `bit.lshift`, `bit.rshift`) plus pure-Lua
-     helpers for operations WoW lacks (rotates, counts, etc.). Never use
-     `bit32` or LuaJIT-only `bit` functions.
-   - i32 add/sub/wrap via `i32(...)` normalization; multiply via 16-bit
-     partial products to stay within double precision before wrapping.
+   - i32 values are canonical unsigned 32-bit doubles in
+     `[0, 4294967295]` representing the two's-complement bit pattern.
+     Implement all bit ops (`and`, `or`, `xor`, `shl`, `shr_u`, `shr_s`,
+     `rotl`, `rotr`, `clz`, `ctz`, `popcnt`) using WoW's `bit` subset
+     (`bit.band`, `bit.bor`, `bit.bxor`, `bit.bnot`, `bit.lshift`,
+     `bit.rshift`) plus pure-Lua helpers for operations WoW lacks (rotates,
+     counts, etc.). Never use `bit32` or LuaJIT-only `bit` functions.
+   - i32 add/sub use single-sided wrap checks from canonical unsigned inputs;
+     multiply uses exact small-operand products or 16-bit partial products to
+     stay within double precision before wrapping modulo 2^32.
    - div/rem implement traps for zero and signed overflow (`INT_MIN / -1`),
      truncation toward zero (Lua `%` is floor modulo, so write explicit
      helpers).
    - shifts use shift count modulo 32; rotate handles 0 and 32 correctly;
-     signed/unsigned comparisons use `u32()`/`i32()` conversions.
-   - i64 helpers implement two-lane add/sub/mul/div/rem/comparisons/bit
-     ops/shifts/rotates/clz/ctz/popcnt with exact 32-bit lane math.
+     unsigned comparisons compare canonical operand values directly, while
+     signed comparisons combine the unsigned comparison with the operand sign
+     bits.
+   - i64 values are flattened to a low/high pair of scalar registers, and i64
+     helpers implement add/sub/mul/div/rem/comparisons/bit ops/shifts/rotates/
+     clz/ctz/popcnt over scalar `(lo, hi)` parameters/results with exact 32-bit
+     lane math and no per-value tables.
    - f32 rounding after every f32 op; float comparisons and `min`/`max` follow
      WebAssembly NaN and signed-zero rules; `nearest` rounds ties to even;
      `trunc`, `floor`, `ceil`, `abs`, `copysign` handle NaN/inf/signed zero.
@@ -170,11 +177,14 @@ MLIR-style IR/optimizer implementation; the CLI and generated module API stay
 stable across that replacement. `-O...` flags are accepted and ignored for
 now.
 
-Imported functions receive raw Lua values (i32 as canonical signed doubles,
-i64 as `{lo,hi}` tables unless a host helper is documented, f32/f64 as
-numbers) and must return values in the same representation. Document the
-exact calling convention prominently in generated output header comments or
-the addon guide; keep it stable across compiler versions.
+Imported functions receive raw Lua values (i32 as canonical unsigned doubles
+in `[0, 4294967295]`, i64 as two consecutive scalar `(lo, hi)` values, f32/f64
+as numbers) and must return values in the same representation. Exported i32
+results follow the same unsigned range; exported i64 results are two
+consecutive scalar values. Exported and imported i64 globals use `{lo, hi}`
+lane tables because a Lua metatable proxy can return only one value. Document
+the exact calling convention prominently in generated output header comments
+or the addon guide; keep it stable across compiler versions.
 
 Trap behavior: use `error(message, 0)` (or a small table error object) so
 unwinding through Lua hosts is predictable; avoid `pcall` inside generated

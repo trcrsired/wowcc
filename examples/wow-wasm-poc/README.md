@@ -118,8 +118,11 @@ Linear memory after the inner-product run:
 
 ```text
 memory: wasm=589824 bytes (9 pages), cells=147456
-results: sum=51147856 arith=-817492894
+results: sum=51147856 arith=3477474402
 ```
+
+`arith` is a canonical unsigned i32 result in `[0, 4294967295]` (the same
+two's-complement bit pattern as its former signed printout `-817492894`).
 
 ### Memory indexing arithmetic microbenchmark
 
@@ -203,7 +206,8 @@ table churn, not against native machine code.
    numeric iteration are implemented directly in the host VM and remain much
    faster than generated C++ container code.
 5. **GC pressure**: per-operation Lua tables inside translated runtime helpers
-   (especially i64 `{lo, hi}` values and container metadata) create GC spikes.
+   (such as container metadata and temporary tables) create GC spikes. i64
+   values are already flattened to low/high scalar pairs to avoid such tables.
 
 ## Why it can still be useful
 
@@ -232,8 +236,9 @@ interpretation speed:
    benchmark). C++ objects live inside one dense wasm linear-memory table,
    allocated and reused explicitly by C++ code; a workload can avoid creating
    per-operation Lua tables and GC spikes, giving more predictable timing and
-   memory use. (Runtime helpers that still create temporary Lua tables, such as
-   `i64 {lo, hi}`, must be avoided or optimized for this benefit to hold.)
+   memory use. (i64 values are flattened to scalar low/high pairs; runtime
+   helpers that still create temporary Lua tables must be avoided or optimized
+   for this benefit to hold.)
 4. **Use C++ `constexpr` to bake data and validate it at compile time.** Static
    tables, lookup tables, geometry, spell/item mappings, state machines, hash
    tables, and string data can be computed and validated with `constexpr` in

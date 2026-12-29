@@ -78,20 +78,24 @@ profile explicitly allows retail/PTR-only extensions.
 Lua 5.1 numbers are doubles, and WoW Lua does not provide a distinct integer
 type.
 
-- **i32**: canonical signed 32-bit value stored as a double in
-  `[-2147483648, 2147483647]`.
-  - `u32(x)`: if `x < 0` then `x + 4294967296` else `x`.
-  - `i32(x)`: `x = x % 4294967296`; if `x >= 2147483648` then `x -= 4294967296`.
-  - Bit operations take/return canonical signed i32 values (equivalent to
-    `bit.tobit` behavior). Use WoW's `bit` subset where available and
-    compiler/runtime helpers for operations WoW lacks (`rotl`, `rotr`,
-    `clz`, `ctz`, `popcnt`, arithmetic shifts, etc.).
-- **i64**: two-lane tables `{lo, hi}` whose lanes are unsigned 32-bit values in
-  `[0, 4294967295]`. All i64 operations are pure-Lua helpers; tables are small
-  and do not use userdata/metatables unless measured and justified. Wide
-  arithmetic (`i64.add128`, `i64.sub128`, `i64.mul_wide_s`, `i64.mul_wide_u`)
-  returns two i64 lanes (low then high), matching WebAssembly multi-value
-  results.
+- **i32**: canonical unsigned 32-bit value stored as a double in
+  `[0, 4294967295]`, representing the 32-bit two's-complement bit pattern.
+  - `u32(x)` normalizes a value into `[0, 4294967295]`; `i32(x)` converts a
+    bit pattern to its signed value only inside operations that need signed
+    semantics.
+  - `i32.add`/`i32.sub` use single-sided wrap checks from canonical unsigned
+    inputs: subtract `4294967296` if `>= 4294967296`, add `4294967296` if `< 0`.
+  - Bit operations consume and return canonical unsigned 32-bit values. WoW's
+    `bit` subset returns unsigned values; normalize raw LuaJIT-style signed bit
+    results with a single-sided `< 0` check. Use WoW's `bit` subset where
+    available and compiler/runtime helpers for operations WoW lacks (`rotl`,
+    `rotr`, `clz`, `ctz`, `popcnt`, arithmetic shifts, etc.).
+- **i64**: two adjacent scalar registers, low then high, each a canonical
+  unsigned 32-bit value in `[0, 4294967295]`. All i64 operations are pure-Lua
+  helpers taking and returning scalar `(lo, hi)` pairs; internal values never
+  allocate `{lo, hi}` tables. Wide arithmetic (`i64.add128`, `i64.sub128`,
+  `i64.mul_wide_s`, `i64.mul_wide_u`) returns two i64 pairs flattened as low
+  then high lane values, matching WebAssembly multi-value results.
 - **f32/f64**: Lua doubles hold f64 exactly. Every f32-producing operation,
   load, and store must round to IEEE-754 binary32 via an explicit `f32_round`
   helper (using `frexp`/`ldexp` arithmetic or equivalent pure-Lua code) so
@@ -221,8 +225,11 @@ local result = instance.exports.add(2, 3)
   Linear-memory OOB is UB and does not trap. The chunk ignores AddOn loader
   varargs (`...`) and does not perform host I/O itself.
 - Calling `instantiate` multiple times produces independent instances; host
-  import functions receive raw Lua values in the Wasm representation
-  (i32 canonical signed numbers, i64 `{lo, hi}` tables, f32/f64 numbers).
+  import functions and exported functions use flattened Lua values in the Wasm
+  representation: i32 is a canonical unsigned number in `[0, 4294967295]`,
+  i64 is passed and returned as two consecutive scalar values `(lo, hi)`, and
+  f32/f64 are numbers. Exported and imported i64 globals use a `{lo, hi}` lane
+  table because a Lua metatable proxy can return only one value.
 
 ## Scope of WebAssembly support (initial)
 

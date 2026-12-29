@@ -59,7 +59,8 @@ end
 local function __shr_s(a, c)
   c = __u32(c) % 32
   if c == 0 then return a end
-  return math.floor(a / (2 ^ c))
+  a = __i32(a)
+  return __u32(math.floor(a / (2 ^ c)))
 end
 local function __rotl(a, c)
   a = __u32(a)
@@ -116,109 +117,91 @@ W.popcnt32 = __popcnt32
 
 local function __iadd(a, b)
   local r = a + b
-  if r > __i32sign - 1 then r = r - __u32mod
-  elseif r < -__i32sign then r = r + __u32mod end
+  if r >= __u32mod then r = r - __u32mod end
   return r
 end
 local function __isub(a, b)
   local r = a - b
-  if r > __i32sign - 1 then r = r - __u32mod
-  elseif r < -__i32sign then r = r + __u32mod end
+  if r < 0 then r = r + __u32mod end
   return r
 end
 local function __imul(a, b)
-  if a < 0 then
-    if a > -__u32mod then a = a + __u32mod else a = a % __u32mod end
-  elseif a >= __u32mod then
-    a = a % __u32mod
-  end
-  if b < 0 then
-    if b > -__u32mod then b = b + __u32mod else b = b % __u32mod end
-  elseif b >= __u32mod then
-    b = b % __u32mod
-  end
   local a0 = a % 65536
   local b0 = b % 65536
   local a1 = (a - a0) / 65536
   local b1 = (b - b0) / 65536
   local cross = (a0 * b1 + a1 * b0) % 65536
-  local r = (a0 * b0 + cross * 65536) % __u32mod
-  if r >= __i32sign then r = r - __u32mod end
-  return r
+  return (a0 * b0 + cross * 65536) % __u32mod
 end
 local function __idiv_s(a, b)
   if b == 0 then __trap("integer divide by zero") end
+  a = __i32(a)
+  b = __i32(b)
   if a == -2147483648 and b == -1 then __trap("integer overflow") end
   local neg = (a < 0) ~= (b < 0)
   local aa = a < 0 and -a or a
   local bb = b < 0 and -b or b
   local q = math.floor(aa / bb)
   if neg then q = -q end
-  return __i32(q)
+  return __u32(q)
 end
 local function __idiv_u(a, b)
-  a = __u32(a)
-  b = __u32(b)
   if b == 0 then __trap("integer divide by zero") end
-  return __i32(math.floor(a / b))
+  return math.floor(a / b)
 end
 local function __irem_s(a, b)
   if b == 0 then __trap("integer divide by zero") end
+  a = __i32(a)
+  b = __i32(b)
   if a == -2147483648 and b == -1 then return 0 end
   local r = math.abs(a) % math.abs(b)
   if a < 0 then r = -r end
-  return __i32(r)
+  return __u32(r)
 end
 local function __irem_u(a, b)
-  a = __u32(a)
-  b = __u32(b)
   if b == 0 then __trap("integer divide by zero") end
-  return __i32(a % b)
+  return a % b
 end
 W.iadd = __iadd
 W.isub = __isub
 W.imul = __imul
-local function __imul_u(a, b)
-  local r = __imul(a, b)
-  if r < 0 then r = r + __u32mod end
-  return r
-end
-W.imul_u = __imul_u
+W.imul_u = __imul
 W.idiv_s = __idiv_s
 W.idiv_u = __idiv_u
 W.irem_s = __irem_s
 W.irem_u = __irem_u
 
-local function __i64(lo, hi)
-  return { __u32(lo), __u32(hi) }
-end
-local function __i64_lo(a) return a[1] end
-local function __i64_add(a, b)
-  local l = a[1] + b[1]
-  local h = a[2] + b[2]
+local function __i64_add(al, ah, bl, bh)
+  local l = al + bl
+  local h = ah + bh
   if l >= __u32mod then
     l = l - __u32mod
     h = h + 1
   end
-  return { l, h % __u32mod }
+  if h >= __u32mod then h = h - __u32mod end
+  return l, h
 end
-local function __i64_sub(a, b)
-  local l = a[1] - b[1]
-  local h = a[2] - b[2]
+local function __i64_sub(al, ah, bl, bh)
+  local l = al - bl
+  local h = ah - bh
   if l < 0 then
     l = l + __u32mod
     h = h - 1
   end
-  local hi = h % __u32mod
-  if hi < 0 then hi = hi + __u32mod end
-  return { l, hi }
+  if h < 0 then h = h + __u32mod end
+  return l, h
 end
-local function __i64_neg(a)
-  return __i64_sub({ 0, 0 }, a)
+local function __i64_neg(al, ah)
+  local l = 0 - al
+  local h = 0 - ah
+  if l < 0 then
+    l = l + __u32mod
+    h = h - 1
+  end
+  if h < 0 then h = h + __u32mod end
+  return l, h
 end
-local function __i64_mul(a, b)
-  local al, ah = a[1], a[2]
-  local bl, bh = b[1], b[2]
+local function __i64_mul(al, ah, bl, bh)
   local a0 = al % 65536
   local a1 = (al - a0) / 65536
   local a2 = ah % 65536
@@ -241,7 +224,7 @@ local function __i64_mul(a, b)
   c = math.floor(t2 / 65536)
   t3 = t3 + c
   local r3 = t3 % 65536
-  return { r0 + r1 * 65536, r2 + r3 * 65536 }
+  return r0 + r1 * 65536, r2 + r3 * 65536
 end
 local function __u64_add_lanes(al, ah, bl, bh)
   local l = al + bl
@@ -275,45 +258,41 @@ local function __u64_sub_lanes(al, ah, bl, bh)
   end
   return l, h, borrow
 end
-local function __i64_add128(alo, ahi, blo, bhi)
-  local ll, lh, carry =
-    __u64_add_lanes(alo[1], alo[2], blo[1], blo[2])
-  local hl, hh, unused =
-    __u64_add_lanes(ahi[1], ahi[2], bhi[1], bhi[2])
+local function __i64_add128(a0l, a0h, a1l, a1h, b0l, b0h, b1l, b1h)
+  local r0l, r0h, carry = __u64_add_lanes(a0l, a0h, b0l, b0h)
+  local r1l, r1h, unused = __u64_add_lanes(a1l, a1h, b1l, b1h)
   if carry ~= 0 then
-    hl = hl + 1
-    if hl >= __u32mod then
-      hl = hl - __u32mod
-      hh = hh + 1
-      if hh >= __u32mod then hh = hh - __u32mod end
+    r1l = r1l + 1
+    if r1l >= __u32mod then
+      r1l = r1l - __u32mod
+      r1h = r1h + 1
+      if r1h >= __u32mod then r1h = r1h - __u32mod end
     end
   end
-  return { ll, lh }, { hl, hh }
+  return r0l, r0h, r1l, r1h
 end
-local function __i64_sub128(alo, ahi, blo, bhi)
-  local ll, lh, borrow =
-    __u64_sub_lanes(alo[1], alo[2], blo[1], blo[2])
-  local hl, hh, unused =
-    __u64_sub_lanes(ahi[1], ahi[2], bhi[1], bhi[2])
+local function __i64_sub128(a0l, a0h, a1l, a1h, b0l, b0h, b1l, b1h)
+  local r0l, r0h, borrow = __u64_sub_lanes(a0l, a0h, b0l, b0h)
+  local r1l, r1h, unused = __u64_sub_lanes(a1l, a1h, b1l, b1h)
   if borrow ~= 0 then
-    hl = hl - 1
-    if hl < 0 then
-      hl = hl + __u32mod
-      hh = hh - 1
-      if hh < 0 then hh = hh + __u32mod end
+    r1l = r1l - 1
+    if r1l < 0 then
+      r1l = r1l + __u32mod
+      r1h = r1h - 1
+      if r1h < 0 then r1h = r1h + __u32mod end
     end
   end
-  return { ll, lh }, { hl, hh }
+  return r0l, r0h, r1l, r1h
 end
-local function __i64_mul_wide_u(a, b)
-  local a0 = a[1] % 65536
-  local a1 = math.floor(a[1] / 65536)
-  local a2 = a[2] % 65536
-  local a3 = math.floor(a[2] / 65536)
-  local b0 = b[1] % 65536
-  local b1 = math.floor(b[1] / 65536)
-  local b2 = b[2] % 65536
-  local b3 = math.floor(b[2] / 65536)
+local function __i64_mul_wide_u(al, ah, bl, bh)
+  local a0 = al % 65536
+  local a1 = math.floor(al / 65536)
+  local a2 = ah % 65536
+  local a3 = math.floor(ah / 65536)
+  local b0 = bl % 65536
+  local b1 = math.floor(bl / 65536)
+  local b2 = bh % 65536
+  local b3 = math.floor(bh / 65536)
   local p0 = a0 * b0
   local p1 = a0 * b1 + a1 * b0
   local p2 = a0 * b2 + a1 * b1 + a2 * b0
@@ -341,116 +320,117 @@ local function __i64_mul_wide_u(a, b)
   p6 = p6 + c
   local r6 = p6 % 65536
   local r7 = math.floor(p6 / 65536)
-  return { r0 + r1 * 65536, r2 + r3 * 65536 },
-    { r4 + r5 * 65536, r6 + r7 * 65536 }
+  return r0 + r1 * 65536, r2 + r3 * 65536,
+    r4 + r5 * 65536, r6 + r7 * 65536
 end
-local function __i64_mul_wide_s(a, b)
-  local an = a[2] >= __i32sign
-  local bn = b[2] >= __i32sign
-  local aa = a
-  local bb = b
-  if an then aa = __i64_neg(a) end
-  if bn then bb = __i64_neg(b) end
-  local lo, hi = __i64_mul_wide_u(aa, bb)
+local function __i64_mul_wide_s(al, ah, bl, bh)
+  local an = ah >= __i32sign
+  local bn = bh >= __i32sign
+  local aal, aah = al, ah
+  local bbl, bbh = bl, bh
+  if an then aal, aah = __i64_neg(al, ah) end
+  if bn then bbl, bbh = __i64_neg(bl, bh) end
+  local lol, loh, hil, hih = __i64_mul_wide_u(aal, aah, bbl, bbh)
   if an ~= bn then
-    local nlo = __i64_neg(lo)
-    local nhi = __i64_neg(hi)
-    if lo[1] ~= 0 or lo[2] ~= 0 then
-      nhi = __i64_sub(nhi, { 1, 0 })
+    local nll, nlh = __i64_neg(lol, loh)
+    local nhl, nhh = __i64_neg(hil, hih)
+    if lol ~= 0 or loh ~= 0 then
+      nhl, nhh = __i64_sub(nhl, nhh, 1, 0)
     end
-    return nlo, nhi
+    return nll, nlh, nhl, nhh
   end
-  return lo, hi
+  return lol, loh, hil, hih
 end
 W.i64_add128 = __i64_add128
 W.i64_sub128 = __i64_sub128
 W.i64_mul_wide_u = __i64_mul_wide_u
 W.i64_mul_wide_s = __i64_mul_wide_s
 
-local function __i64_band(a, b)
-  return { __band(a[1], b[1]), __band(a[2], b[2]) }
+local function __i64_band(al, ah, bl, bh)
+  return __band(al, bl), __band(ah, bh)
 end
-local function __i64_bor(a, b)
-  return { __bor(a[1], b[1]), __bor(a[2], b[2]) }
+local function __i64_bor(al, ah, bl, bh)
+  return __bor(al, bl), __bor(ah, bh)
 end
-local function __i64_bxor(a, b)
-  return { __bxor(a[1], b[1]), __bxor(a[2], b[2]) }
+local function __i64_bxor(al, ah, bl, bh)
+  return __bxor(al, bl), __bxor(ah, bh)
 end
-local function __i64_shift_count(count)
-  if type(count) == "table" then
-    return count[1] % 64
-  end
-  return __u32(count) % 64
-end
-local function __i64_shl(a, count)
-  local c = __i64_shift_count(count)
-  if c == 0 then return { a[1], a[2] } end
+local function __i64_shl(al, ah, cl, ch)
+  local c = cl % 64
+  if c == 0 then return al, ah end
   if c < 32 then
-    local nl = __shl(a[1], c)
-    local nh = __u32(__shl(a[2], c) + __shr_u(a[1], 32 - c))
-    return { nl, nh }
+    local nl = __shl(al, c)
+    local nh = __u32(__shl(ah, c) + __shr_u(al, 32 - c))
+    return nl, nh
   end
-  return { 0, __shl(a[1], c - 32) }
+  return 0, __shl(al, c - 32)
 end
-local function __i64_shr_u(a, count)
-  local c = __i64_shift_count(count)
-  if c == 0 then return { a[1], a[2] } end
+local function __i64_shr_u(al, ah, cl, ch)
+  local c = cl % 64
+  if c == 0 then return al, ah end
   if c < 32 then
-    local nl = __u32(__shr_u(a[1], c) + __shl(a[2], 32 - c))
-    local nh = __shr_u(a[2], c)
-    return { nl, nh }
+    local nl = __u32(__shr_u(al, c) + __shl(ah, 32 - c))
+    local nh = __shr_u(ah, c)
+    return nl, nh
   end
-  return { __shr_u(a[2], c - 32), 0 }
+  return __shr_u(ah, c - 32), 0
 end
-local function __i64_shr_s(a, count)
-  local c = __i64_shift_count(count)
-  if c == 0 then return { a[1], a[2] } end
+local function __i64_shr_s(al, ah, cl, ch)
+  local c = cl % 64
+  if c == 0 then return al, ah end
   if c < 32 then
-    local nl = __u32(__shr_u(a[1], c) + __shl(a[2], 32 - c))
-    local nh = __u32(__shr_s(__i32(a[2]), c))
-    return { nl, nh }
+    local nl = __u32(__shr_u(al, c) + __shl(ah, 32 - c))
+    local nh = __shr_s(ah, c)
+    return nl, nh
   end
-  local sign = a[2] >= __i32sign and __MAXU32 or 0
-  local nl = __u32(__shr_s(__i32(a[2]), c - 32))
-  return { nl, sign }
+  local sign = ah >= __i32sign and __MAXU32 or 0
+  local nl = __shr_s(ah, c - 32)
+  return nl, sign
 end
-local function __i64_rotl(a, count)
-  local c = __i64_shift_count(count)
-  if c == 0 then return { a[1], a[2] } end
-  return __i64_bor(__i64_shl(a, c), __i64_shr_u(a, 64 - c))
+local function __i64_rotl(al, ah, cl, ch)
+  local c = cl % 64
+  if c == 0 then return al, ah end
+  local sl, sh = __i64_shl(al, ah, c, 0)
+  local rl, rh = __i64_shr_u(al, ah, 64 - c, 0)
+  return __bor(sl, rl), __bor(sh, rh)
 end
-local function __i64_rotr(a, count)
-  local c = __i64_shift_count(count)
-  if c == 0 then return { a[1], a[2] } end
-  return __i64_bor(__i64_shr_u(a, c), __i64_shl(a, 64 - c))
+local function __i64_rotr(al, ah, cl, ch)
+  local c = cl % 64
+  if c == 0 then return al, ah end
+  local sl, sh = __i64_shr_u(al, ah, c, 0)
+  local rl, rh = __i64_shl(al, ah, 64 - c, 0)
+  return __bor(sl, rl), __bor(sh, rh)
 end
-local function __i64_eq(a, b) return (a[1] == b[1] and a[2] == b[2]) and 1 or 0 end
-local function __i64_lt_u(a, b)
-  if a[2] ~= b[2] then return a[2] < b[2] end
-  return a[1] < b[1]
+local function __i64_eq(al, ah, bl, bh)
+  return (al == bl and ah == bh) and 1 or 0
 end
-local function __i64_lt_s(a, b)
-  local ah = __i32(a[2])
-  local bh = __i32(b[2])
+local function __i64_ne(al, ah, bl, bh)
+  return (al == bl and ah == bh) and 0 or 1
+end
+local function __i64_lt_u(al, ah, bl, bh)
   if ah ~= bh then return ah < bh end
-  return __u32(a[1]) < __u32(b[1])
+  return al < bl
 end
-local function __i64_le_u(a, b)
-  if a[2] ~= b[2] then return a[2] < b[2] end
-  return a[1] <= b[1]
+local function __i64_lt_s(al, ah, bl, bh)
+  local ahi = __i32(ah)
+  local bhi = __i32(bh)
+  if ahi ~= bhi then return ahi < bhi end
+  return al < bl
 end
-local function __i64_le_s(a, b)
-  local ah = __i32(a[2])
-  local bh = __i32(b[2])
+local function __i64_le_u(al, ah, bl, bh)
   if ah ~= bh then return ah < bh end
-  return __u32(a[1]) <= __u32(b[1])
+  return al <= bl
 end
-local function __i64_udiv(a, b)
-  if b[1] == 0 and b[2] == 0 then __trap("integer divide by zero") end
+local function __i64_le_s(al, ah, bl, bh)
+  local ahi = __i32(ah)
+  local bhi = __i32(bh)
+  if ahi ~= bhi then return ahi < bhi end
+  return al <= bl
+end
+local function __i64_udiv(al, ah, bl, bh)
+  if bl == 0 and bh == 0 then __trap("integer divide by zero") end
   local ql, qh = 0, 0
   local rl, rh = 0, 0
-  local al, ah = a[1], a[2]
-  local bl, bh = b[1], b[2]
   for i = 63, 0, -1 do
     local overflow = rh >= __i32sign
     local nl = rl * 2
@@ -460,13 +440,13 @@ local function __i64_udiv(a, b)
       nh = nh + 1
     end
     if nh >= __u32mod then nh = nh - __u32mod end
-    local bit
+    local bitv
     if i >= 32 then
-      bit = math.floor(ah / (2 ^ (i - 32))) % 2
+      bitv = math.floor(ah / (2 ^ (i - 32))) % 2
     else
-      bit = math.floor(al / (2 ^ i)) % 2
+      bitv = math.floor(al / (2 ^ i)) % 2
     end
-    nl = nl + bit
+    nl = nl + bitv
     rl, rh = nl, nh
     local ge = overflow or rh > bh or (rh == bh and rl >= bl)
     if ge then
@@ -476,7 +456,6 @@ local function __i64_udiv(a, b)
         dl = dl + __u32mod
         dh = dh - 1
       end
-      dh = dh % __u32mod
       if dh < 0 then dh = dh + __u32mod end
       rl, rh = dl, dh
       if i >= 32 then
@@ -486,78 +465,74 @@ local function __i64_udiv(a, b)
       end
     end
   end
-  return { ql, qh }, { rl, rh }
+  return ql, qh, rl, rh
 end
-local function __i64_div_u(a, b)
-  local q = __i64_udiv(a, b)
-  return q
+local function __i64_div_u(al, ah, bl, bh)
+  local ql, qh = __i64_udiv(al, ah, bl, bh)
+  return ql, qh
 end
-local function __i64_rem_u(a, b)
-  local q, r = __i64_udiv(a, b)
-  return r
+local function __i64_rem_u(al, ah, bl, bh)
+  local ql, qh, rl, rh = __i64_udiv(al, ah, bl, bh)
+  return rl, rh
 end
-local function __i64_div_s(a, b)
-  if b[1] == 0 and b[2] == 0 then __trap("integer divide by zero") end
-  if a[1] == 0 and a[2] == 2147483648 and b[1] == __MAXU32 and b[2] == __MAXU32 then
+local function __i64_div_s(al, ah, bl, bh)
+  if bl == 0 and bh == 0 then __trap("integer divide by zero") end
+  if al == 0 and ah == 2147483648 and bl == __MAXU32 and bh == __MAXU32 then
     __trap("integer overflow")
   end
   local neg = false
-  local aa = a
-  local bb = b
-  if a[2] >= __i32sign then
-    aa = __i64_neg(a)
+  local aal, aah, bbl, bbh = al, ah, bl, bh
+  if ah >= __i32sign then
+    aal, aah = __i64_neg(al, ah)
     neg = not neg
   end
-  if b[2] >= __i32sign then
-    bb = __i64_neg(b)
+  if bh >= __i32sign then
+    bbl, bbh = __i64_neg(bl, bh)
     neg = not neg
   end
-  local q = __i64_udiv(aa, bb)
-  if neg then q = __i64_neg(q) end
-  return q
+  local ql, qh = __i64_udiv(aal, aah, bbl, bbh)
+  if neg then ql, qh = __i64_neg(ql, qh) end
+  return ql, qh
 end
-local function __i64_rem_s(a, b)
-  if b[1] == 0 and b[2] == 0 then __trap("integer divide by zero") end
-  if a[1] == 0 and a[2] == 2147483648 and b[1] == __MAXU32 and b[2] == __MAXU32 then
-    return { 0, 0 }
+local function __i64_rem_s(al, ah, bl, bh)
+  if bl == 0 and bh == 0 then __trap("integer divide by zero") end
+  if al == 0 and ah == 2147483648 and bl == __MAXU32 and bh == __MAXU32 then
+    return 0, 0
   end
   local neg = false
-  local aa = a
-  local bb = b
-  if a[2] >= __i32sign then
-    aa = __i64_neg(a)
+  local aal, aah, bbl, bbh = al, ah, bl, bh
+  if ah >= __i32sign then
+    aal, aah = __i64_neg(al, ah)
     neg = true
   end
-  if b[2] >= __i32sign then
-    bb = __i64_neg(b)
+  if bh >= __i32sign then
+    bbl, bbh = __i64_neg(bl, bh)
   end
-  local q, r = __i64_udiv(aa, bb)
-  if neg then r = __i64_neg(r) end
-  return r
+  local ql, qh, rl, rh = __i64_udiv(aal, aah, bbl, bbh)
+  if neg then rl, rh = __i64_neg(rl, rh) end
+  return rl, rh
 end
-local function __i64_clz(a)
+local function __i64_clz(al, ah)
   local n
-  if a[2] ~= 0 then
-    n = __clz32(a[2])
+  if ah ~= 0 then
+    n = __clz32(ah)
   else
-    n = 32 + __clz32(a[1])
+    n = 32 + __clz32(al)
   end
-  return { n, 0 }
+  return n, 0
 end
-local function __i64_ctz(a)
+local function __i64_ctz(al, ah)
   local n
-  if a[1] ~= 0 then
-    n = __ctz32(a[1])
+  if al ~= 0 then
+    n = __ctz32(al)
   else
-    n = 32 + __ctz32(a[2])
+    n = 32 + __ctz32(ah)
   end
-  return { n, 0 }
+  return n, 0
 end
-local function __i64_popcnt(a)
-  return { __popcnt32(a[1]) + __popcnt32(a[2]), 0 }
+local function __i64_popcnt(al, ah)
+  return __popcnt32(al) + __popcnt32(ah), 0
 end
-W.i64 = __i64
-W.i64_lo = __i64_lo
 W.i64_add = __i64_add
 W.i64_sub = __i64_sub
 W.i64_mul = __i64_mul
@@ -570,15 +545,15 @@ W.i64_shr_s = __i64_shr_s
 W.i64_rotl = __i64_rotl
 W.i64_rotr = __i64_rotr
 W.i64_eq = __i64_eq
-W.i64_ne = function(a, b) return __i64_eq(a, b) == 0 and 1 or 0 end
-W.i64_lt_u = function(a, b) return __i64_lt_u(a, b) and 1 or 0 end
-W.i64_le_u = function(a, b) return __i64_le_u(a, b) and 1 or 0 end
-W.i64_gt_u = function(a, b) return __i64_lt_u(b, a) and 1 or 0 end
-W.i64_ge_u = function(a, b) return __i64_le_u(b, a) and 1 or 0 end
-W.i64_lt_s = function(a, b) return __i64_lt_s(a, b) and 1 or 0 end
-W.i64_le_s = function(a, b) return __i64_le_s(a, b) and 1 or 0 end
-W.i64_gt_s = function(a, b) return __i64_lt_s(b, a) and 1 or 0 end
-W.i64_ge_s = function(a, b) return __i64_le_s(b, a) and 1 or 0 end
+W.i64_ne = __i64_ne
+W.i64_lt_u = function(al, ah, bl, bh) return __i64_lt_u(al, ah, bl, bh) and 1 or 0 end
+W.i64_le_u = function(al, ah, bl, bh) return __i64_le_u(al, ah, bl, bh) and 1 or 0 end
+W.i64_gt_u = function(al, ah, bl, bh) return __i64_lt_u(bl, bh, al, ah) and 1 or 0 end
+W.i64_ge_u = function(al, ah, bl, bh) return __i64_le_u(bl, bh, al, ah) and 1 or 0 end
+W.i64_lt_s = function(al, ah, bl, bh) return __i64_lt_s(al, ah, bl, bh) and 1 or 0 end
+W.i64_le_s = function(al, ah, bl, bh) return __i64_le_s(al, ah, bl, bh) and 1 or 0 end
+W.i64_gt_s = function(al, ah, bl, bh) return __i64_lt_s(bl, bh, al, ah) and 1 or 0 end
+W.i64_ge_s = function(al, ah, bl, bh) return __i64_le_s(bl, bh, al, ah) and 1 or 0 end
 W.i64_div_u = __i64_div_u
 W.i64_rem_u = __i64_rem_u
 W.i64_div_s = __i64_div_s
@@ -804,25 +779,22 @@ W.fcopysign32 = __fcopysign32
 W.fcopysign64 = __fcopysign64
 
 local function __i64_extend_s(x)
-  if x < 0 then return { __u32(x), __MAXU32 } end
-  return { __u32(x), 0 }
+  if x >= __i32sign then return __u32(x), __MAXU32 end
+  return __u32(x), 0
 end
 local function __i64_extend_u(x)
-  return { __u32(x), 0 }
+  return __u32(x), 0
 end
-local function __i64_to_f64_s(a)
-  local hi = __i32(a[2])
-  local lo = a[1]
-  local mag
+local function __i64_to_f64_s(al, ah)
+  local hi = __i32(ah)
   if hi < 0 then
-    local n = __i64_neg(a)
-    mag = n[1] + n[2] * __u32mod
-    return -mag
+    local nl, nh = __i64_neg(al, ah)
+    return -(nl + nh * __u32mod)
   end
-  return lo + hi * __u32mod
+  return al + hi * __u32mod
 end
-local function __i64_to_f64_u(a)
-  return a[1] + a[2] * __u32mod
+local function __i64_to_f64_u(al, ah)
+  return al + ah * __u32mod
 end
 W.i64_extend_s = __i64_extend_s
 W.i64_extend_u = __i64_extend_u
@@ -833,13 +805,13 @@ local function __trunc_i32_s(x)
   if x ~= x then __trap("invalid conversion to integer") end
   local t = __ftrunc(x)
   if t < -2147483648 or t >= 2147483648 then __trap("integer overflow") end
-  return __i32(t)
+  return __u32(t)
 end
 local function __trunc_i32_u(x)
   if x ~= x then __trap("invalid conversion to integer") end
   local t = __ftrunc(x)
   if t < 0 or t >= __u32mod then __trap("integer overflow") end
-  return __i32(t)
+  return __u32(t)
 end
 local function __trunc_i64_s(x)
   if x ~= x then __trap("invalid conversion to integer") end
@@ -849,11 +821,11 @@ local function __trunc_i64_s(x)
     local mag = -t
     local lo = mag % __u32mod
     local hi = math.floor(mag / __u32mod)
-    return __i64_neg({ lo, hi })
+    return __i64_neg(lo, hi)
   end
   local lo = t % __u32mod
   local hi = math.floor(t / __u32mod)
-  return { lo, hi }
+  return lo, hi
 end
 local function __trunc_i64_u(x)
   if x ~= x then __trap("invalid conversion to integer") end
@@ -861,7 +833,7 @@ local function __trunc_i64_u(x)
   if t < 0 or t >= 18446744073709551616 then __trap("integer overflow") end
   local lo = t % __u32mod
   local hi = math.floor(t / __u32mod)
-  return { lo, hi }
+  return lo, hi
 end
 W.trunc_i32_s = __trunc_i32_s
 W.trunc_i32_u = __trunc_i32_u
@@ -871,40 +843,40 @@ W.trunc_i64_u = __trunc_i64_u
 local function __trunc_sat_i32_s(x)
   if x ~= x then return 0 end
   local t = __ftrunc(x)
-  if t < -2147483648 then return -2147483648 end
+  if t < -2147483648 then return 2147483648 end
   if t > 2147483647 then return 2147483647 end
-  return __i32(t)
+  return __u32(t)
 end
 local function __trunc_sat_i32_u(x)
   if x ~= x then return 0 end
   local t = __ftrunc(x)
   if t < 0 then return 0 end
-  if t >= __u32mod then return -1 end
-  return __i32(t)
+  if t >= __u32mod then return __MAXU32 end
+  return __u32(t)
 end
 local function __trunc_sat_i64_s(x)
-  if x ~= x then return { 0, 0 } end
+  if x ~= x then return 0, 0 end
   local t = __ftrunc(x)
-  if t < -9223372036854775808 then return { 0, 2147483648 } end
-  if t >= 9223372036854775808 then return { 4294967295, 2147483647 } end
+  if t < -9223372036854775808 then return 0, 2147483648 end
+  if t >= 9223372036854775808 then return 4294967295, 2147483647 end
   if t < 0 then
     local mag = -t
     local lo = mag % __u32mod
     local hi = math.floor(mag / __u32mod)
-    return __i64_neg({ lo, hi })
+    return __i64_neg(lo, hi)
   end
   local lo = t % __u32mod
   local hi = math.floor(t / __u32mod)
-  return { lo, hi }
+  return lo, hi
 end
 local function __trunc_sat_i64_u(x)
-  if x ~= x then return { 0, 0 } end
+  if x ~= x then return 0, 0 end
   local t = __ftrunc(x)
-  if t < 0 then return { 0, 0 } end
-  if t >= 18446744073709551616 then return { 4294967295, 4294967295 } end
+  if t < 0 then return 0, 0 end
+  if t >= 18446744073709551616 then return 4294967295, 4294967295 end
   local lo = t % __u32mod
   local hi = math.floor(t / __u32mod)
-  return { lo, hi }
+  return lo, hi
 end
 W.trunc_sat_i32_s = __trunc_sat_i32_s
 W.trunc_sat_i32_u = __trunc_sat_i32_u
@@ -986,7 +958,6 @@ local function __mem_read32_unchecked(mem, addr)
   return mem[addr * 0.25]
 end
 local function __mem_write32_unchecked(mem, addr, val)
-  if val < 0 then val = val + __u32mod end
   mem[addr * 0.25] = val
 end
 W.mem_read8_unchecked = __mem_read8_unchecked
@@ -1070,34 +1041,34 @@ local function __memtag_write32(mem, addr, val)
   __mem_write32(mem, __memtag_check(mem, addr, 4), val)
 end
 local function __memtag_extract(p)
-  return __i32(math.floor(__u32(p) / 268435456) % 16)
+  return __u32(math.floor(__u32(p) / 268435456) % 16)
 end
 local function __memtag_insert(p, tag)
-  return __i32((__u32(p) % 268435456) + ((__u32(tag) % 16) * 268435456))
+  return __u32((__u32(p) % 268435456) + ((__u32(tag) % 16) * 268435456))
 end
 local function __memtag_copy(dst, src)
-  return __i32((__u32(dst) % 268435456) +
+  return __u32((__u32(dst) % 268435456) +
     ((math.floor(__u32(src) / 268435456) % 16) * 268435456))
 end
 local function __memtag_sub(a, b)
-  return __i32((__u32(a) % 268435456) - (__u32(b) % 268435456))
+  return __u32((__u32(a) % 268435456) - (__u32(b) % 268435456))
 end
 local function __memtag_untag(p)
-  return __i32(__u32(p) % 268435456)
+  return __u32(__u32(p) % 268435456)
 end
 local function __memtag_load(mem, p)
   local u = __u32(p) % 268435456
   local tags = __memtag_tags(mem)
   local tag = (tags[math.floor(u / 16)] or 0) % 16
-  return __i32(u + tag * 268435456)
+  return __u32(u + tag * 268435456)
 end
 local function __memtag_untagstore(mem, p, n)
-  return __i32(__memtag_store_range(mem, p, n, 0))
+  return __u32(__memtag_store_range(mem, p, n, 0))
 end
 local function __memtag_untagstorez(mem, p, n)
   local u = __memtag_store_range(mem, p, n, 0)
   __memtag_zero(mem, u, n)
-  return __i32(u)
+  return __u32(u)
 end
 local function __memtag_store(mem, p, n)
   __memtag_store_range(mem, p, n, math.floor(__u32(p) / 268435456) % 16)
@@ -1113,36 +1084,36 @@ end
 local function __memtag_randomstore(mem, rng, p, n)
   local tag = __u32(rng()) % 16
   local u = __memtag_store_range(mem, p, n, tag)
-  return __i32(u + tag * 268435456)
+  return __u32(u + tag * 268435456)
 end
 local function __memtag_randomstorez(mem, rng, p, n)
   local tag = __u32(rng()) % 16
   local u = __memtag_store_range(mem, p, n, tag)
   __memtag_zero(mem, u, n)
-  return __i32(u + tag * 268435456)
+  return __u32(u + tag * 268435456)
 end
 local function __memtag_add(p, off, toff)
   local u = (__u32(p) % 268435456 + __u32(off)) % 268435456
   local tag = (math.floor(__u32(p) / 268435456) + __u32(toff)) % 16
-  return __i32(u + tag * 268435456)
+  return __u32(u + tag * 268435456)
 end
 local function __memtag_hint_color(h, idx)
   return (math.floor(__u32(h) / 268435456) + __u32(idx)) % 16
 end
 local function __memtag_hint(p, h, idx)
   local u = __u32(p) % 268435456
-  return __i32(u + __memtag_hint_color(h, idx) * 268435456)
+  return __u32(u + __memtag_hint_color(h, idx) * 268435456)
 end
 local function __memtag_hintstore(mem, p, n, h, idx)
   local tag = __memtag_hint_color(h, idx)
   local u = __memtag_store_range(mem, p, n, tag)
-  return __i32(u + tag * 268435456)
+  return __u32(u + tag * 268435456)
 end
 local function __memtag_hintstorez(mem, p, n, h, idx)
   local tag = __memtag_hint_color(h, idx)
   local u = __memtag_store_range(mem, p, n, tag)
   __memtag_zero(mem, u, n)
-  return __i32(u + tag * 268435456)
+  return __u32(u + tag * 268435456)
 end
 local function __mem_grow(mem, delta)
   delta = __u32(delta)
@@ -1150,7 +1121,7 @@ local function __mem_grow(mem, delta)
   local mx = mem.max or 65536
   if mx > 65536 then mx = 65536 end
   if mem.tagging and mx > 4096 then mx = 4096 end
-  if delta > mx - old then return -1 end
+  if delta > mx - old then return __MAXU32 end
   local old_len = mem.len
   local new_len = old_len + delta * 65536
   __mem_zero_range(mem, old * 16384, (old + delta) * 16384)
@@ -1395,28 +1366,28 @@ W.memtag_hintstorez = __memtag_hintstorez
 
 local function __i32_extend8_s(x)
   local b = __u32(x) % 256
-  if b >= 128 then return b - 256 end
+  if b >= 128 then return b + 4294967040 end
   return b
 end
 local function __i32_extend16_s(x)
   local b = __u32(x) % 65536
-  if b >= 32768 then return b - 65536 end
+  if b >= 32768 then return b + 4294901760 end
   return b
 end
-local function __i64_extend8_s(a)
-  local b = __u32(a[1]) % 256
-  if b >= 128 then return { b + 4294967040, __MAXU32 } end
-  return { b, 0 }
+local function __i64_extend8_s(al, ah)
+  local b = __u32(al) % 256
+  if b >= 128 then return b + 4294967040, __MAXU32 end
+  return b, 0
 end
-local function __i64_extend16_s(a)
-  local b = __u32(a[1]) % 65536
-  if b >= 32768 then return { b + 4294901760, __MAXU32 } end
-  return { b, 0 }
+local function __i64_extend16_s(al, ah)
+  local b = __u32(al) % 65536
+  if b >= 32768 then return b + 4294901760, __MAXU32 end
+  return b, 0
 end
-local function __i64_extend32_s(a)
-  local b = __u32(a[1])
-  if b >= __i32sign then return { b, __MAXU32 } end
-  return { b, 0 }
+local function __i64_extend32_s(al, ah)
+  local b = __u32(al)
+  if b >= __i32sign then return b, __MAXU32 end
+  return b, 0
 end
 W.i32_extend8_s = __i32_extend8_s
 W.i32_extend16_s = __i32_extend16_s

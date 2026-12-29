@@ -2,6 +2,8 @@
 #include <cstdint>
 
 #include <fast_io_dsal/deque.h>
+#include <fast_io_dsal/list.h>
+#include <fast_io_dsal/str_btree_map.h>
 #include <fast_io_dsal/str_swiss_map.h>
 #include <fast_io_dsal/vector.h>
 
@@ -9,17 +11,23 @@ namespace
 {
 
 using vec_type = ::fast_io::vector<::std::size_t>;
-alignas(vec_type) unsigned char vec_storage[sizeof(vec_type)];
+alignas(vec_type) ::std::uint_least8_t vec_storage[sizeof(vec_type)];
 vec_type *vec_ptr{};
 using deq_type = ::fast_io::deque<::std::size_t>;
-alignas(deq_type) unsigned char deq_storage[sizeof(deq_type)];
+alignas(deq_type) ::std::uint_least8_t deq_storage[sizeof(deq_type)];
 deq_type *deq_ptr{};
+using list_type = ::fast_io::list<::std::size_t>;
+alignas(list_type) ::std::uint_least8_t list_storage[sizeof(list_type)];
+list_type *list_ptr{};
 
 inline constexpr ::std::size_t str_map_n{1024};
 inline constexpr ::std::size_t str_map_key_len{17};
 using str_map_type = ::fast_io::str_swiss_map<::std::size_t>;
-alignas(str_map_type) unsigned char str_map_storage[sizeof(str_map_type)];
+alignas(str_map_type) ::std::uint_least8_t str_map_storage[sizeof(str_map_type)];
 str_map_type *str_map_ptr{};
+using btree_map_type = ::fast_io::str_btree_map<::std::size_t>;
+alignas(btree_map_type) ::std::uint_least8_t btree_map_storage[sizeof(btree_map_type)];
+btree_map_type *btree_map_ptr{};
 char str_map_keys[str_map_n][str_map_key_len];
 
 inline void fill_str_map_key(::std::size_t index, char *out) noexcept
@@ -224,6 +232,39 @@ __attribute__((export_name("deque_scope")))
 	return static_cast<::std::int_least32_t>(sum);
 }
 
+__attribute__((export_name("list_reset")))
+::std::int_least32_t list_reset()
+{
+	if (list_ptr != nullptr)
+	{
+		list_ptr->~list_type();
+		list_ptr = nullptr;
+	}
+	list_ptr = new (static_cast<void *>(list_storage)) list_type();
+	return 0;
+}
+
+__attribute__((export_name("list_push_values")))
+::std::size_t list_push_values(::std::size_t n)
+{
+	for (::std::size_t i{}, count{n}; i != count; ++i)
+	{
+		list_ptr->push_back(i);
+	}
+	return n;
+}
+
+__attribute__((export_name("list_sum_values")))
+::std::int_least32_t list_sum_values()
+{
+	::std::size_t sum{};
+	for (auto const e : *list_ptr)
+	{
+		sum += e;
+	}
+	return static_cast<::std::int_least32_t>(sum);
+}
+
 __attribute__((export_name("swiss_fill_keys")))
 ::std::int_least32_t swiss_fill_keys()
 {
@@ -288,6 +329,77 @@ __attribute__((export_name("swiss_reverse_sum")))
 	::std::size_t total{};
 	auto it{str_map_ptr->rbegin()};
 	auto const last{str_map_ptr->rend()};
+	for (; it != last; ++it)
+	{
+		auto const &e{*it};
+		total += e.mapped() + e.key().size();
+	}
+	return static_cast<::std::int_least32_t>(total);
+}
+
+__attribute__((export_name("btree_fill_keys")))
+::std::int_least32_t btree_fill_keys()
+{
+	for (::std::size_t i{}; i != str_map_n; ++i)
+	{
+		fill_str_map_key(i, str_map_keys[i]);
+	}
+	return static_cast<::std::int_least32_t>(str_map_n);
+}
+
+__attribute__((export_name("btree_reset")))
+::std::int_least32_t btree_reset()
+{
+	if (btree_map_ptr != nullptr)
+	{
+		btree_map_ptr->~btree_map_type();
+		btree_map_ptr = nullptr;
+	}
+	btree_map_ptr = new (static_cast<void *>(btree_map_storage)) btree_map_type();
+	return 0;
+}
+
+__attribute__((export_name("btree_insert")))
+::std::int_least32_t btree_insert()
+{
+	::std::size_t inserted{};
+	for (::std::size_t i{}; i != str_map_n; ++i)
+	{
+		inserted += static_cast<::std::size_t>(
+			btree_map_ptr->insert_key(::fast_io::string_view{str_map_keys[i], str_map_key_len}, i));
+	}
+	return static_cast<::std::int_least32_t>(inserted);
+}
+
+__attribute__((export_name("btree_contains")))
+::std::int_least32_t btree_contains()
+{
+	::std::size_t count{};
+	for (::std::size_t i{}; i != str_map_n; ++i)
+	{
+		count += static_cast<::std::size_t>(
+			btree_map_ptr->contains(::fast_io::string_view{str_map_keys[i], str_map_key_len}));
+	}
+	return static_cast<::std::int_least32_t>(count);
+}
+
+__attribute__((export_name("btree_iter_sum")))
+::std::int_least32_t btree_iter_sum()
+{
+	::std::size_t total{};
+	for (auto const &e : *btree_map_ptr)
+	{
+		total += e.mapped() + e.key().size();
+	}
+	return static_cast<::std::int_least32_t>(total);
+}
+
+__attribute__((export_name("btree_reverse_sum")))
+::std::int_least32_t btree_reverse_sum()
+{
+	::std::size_t total{};
+	auto it{btree_map_ptr->rbegin()};
+	auto const last{btree_map_ptr->rend()};
 	for (; it != last; ++it)
 	{
 		auto const &e{*it};

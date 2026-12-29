@@ -10,6 +10,8 @@ local CHURN_N = 100000
 local CHURN_REPS = 5
 local MAP_N = 1024
 local MAP_REPS = 5
+local map_bench_enabled = false
+local list_bench_enabled = false
 
 local function now_ms()
 	if type(debugprofilestop) == "function" then
@@ -433,37 +435,110 @@ local function run_benchmark()
 			lua_push_times_simple[r] = t1 - t0
 			lua_sum_times_simple[r] = t2 - t1
 		end
+		local list_results = {}
+		if list_bench_enabled then
+			ve.list_reset()
+			ve.list_push_values(SIMPLE_N)
+			assert(ve.list_sum_values() == simple_expected, "list sum mismatch")
+			local list_push_times = {}
+			local list_sum_times = {}
+			for r = 1, VEC_REPS do
+				ve.list_reset()
+				local t0 = now_ms()
+				ve.list_push_values(SIMPLE_N)
+				local t1 = now_ms()
+				ve.list_sum_values()
+				local t2 = now_ms()
+				list_push_times[r] = t1 - t0
+				list_sum_times[r] = t2 - t1
+			end
+			list_results[#list_results + 1] = format_trials("list_push_back_0_to_n", list_push_times)
+			list_results[#list_results + 1] = format_trials("list_sum_loop", list_sum_times)
+		else
+			list_results[#list_results + 1] = "list_bench: disabled (enable with /wowccbench list or UI checkbox)"
+		end
 
-		local expected_map_mapped = MAP_N * (MAP_N - 1) / 2
-		local expected_map_sum = expected_map_mapped + MAP_N * 17
-		assert(ve.swiss_fill_keys() == MAP_N, "swiss_fill_keys mismatch")
-		local map_insert_times = {}
-		local map_contains_times = {}
-		local map_iter_times = {}
-		local map_reverse_times = {}
-		local map_inserted = 0
-		local map_contains = 0
-		local map_iter_sum = 0
-		local map_reverse_sum = 0
-		for r = 1, MAP_REPS do
-			ve.swiss_reset()
-			local t0 = now_ms()
-			map_inserted = ve.swiss_insert()
-			local t1 = now_ms()
-			map_contains = ve.swiss_contains()
-			local t2 = now_ms()
-			map_iter_sum = ve.swiss_iter_sum()
-			local t3 = now_ms()
-			map_reverse_sum = ve.swiss_reverse_sum()
-			local t4 = now_ms()
-			assert(map_inserted == MAP_N, "swiss_insert mismatch: " .. tostring(map_inserted))
-			assert(map_contains == MAP_N, "swiss_contains mismatch: " .. tostring(map_contains))
-			assert(map_iter_sum == expected_map_sum, "swiss_iter_sum mismatch: " .. tostring(map_iter_sum))
-			assert(map_reverse_sum == expected_map_sum, "swiss_reverse_sum mismatch: " .. tostring(map_reverse_sum))
-			map_insert_times[r] = t1 - t0
-			map_contains_times[r] = t2 - t1
-			map_iter_times[r] = t3 - t2
-			map_reverse_times[r] = t4 - t3
+		local map_results = {}
+		if map_bench_enabled then
+			local expected_map_mapped = MAP_N * (MAP_N - 1) / 2
+			local expected_map_sum = expected_map_mapped + MAP_N * 17
+			assert(ve.swiss_fill_keys() == MAP_N, "swiss_fill_keys mismatch")
+			local map_insert_times = {}
+			local map_contains_times = {}
+			local map_iter_times = {}
+			local map_reverse_times = {}
+			local map_inserted = 0
+			local map_contains = 0
+			local map_iter_sum = 0
+			local map_reverse_sum = 0
+			for r = 1, MAP_REPS do
+				ve.swiss_reset()
+				local t0 = now_ms()
+				map_inserted = ve.swiss_insert()
+				local t1 = now_ms()
+				map_contains = ve.swiss_contains()
+				local t2 = now_ms()
+				map_iter_sum = ve.swiss_iter_sum()
+				local t3 = now_ms()
+				map_reverse_sum = ve.swiss_reverse_sum()
+				local t4 = now_ms()
+				assert(map_inserted == MAP_N, "swiss_insert mismatch: " .. tostring(map_inserted))
+				assert(map_contains == MAP_N, "swiss_contains mismatch: " .. tostring(map_contains))
+				assert(map_iter_sum == expected_map_sum, "swiss_iter_sum mismatch: " .. tostring(map_iter_sum))
+				assert(map_reverse_sum == expected_map_sum, "swiss_reverse_sum mismatch: " .. tostring(map_reverse_sum))
+				map_insert_times[r] = t1 - t0
+				map_contains_times[r] = t2 - t1
+				map_iter_times[r] = t3 - t2
+				map_reverse_times[r] = t4 - t3
+			end
+
+			local btree_expected_sum = expected_map_sum
+			assert(ve.btree_fill_keys() == MAP_N, "btree_fill_keys mismatch")
+			local btree_insert_times = {}
+			local btree_contains_times = {}
+			local btree_iter_times = {}
+			local btree_reverse_times = {}
+			local btree_inserted = 0
+			local btree_contains = 0
+			local btree_iter_sum = 0
+			local btree_reverse_sum = 0
+			for r = 1, MAP_REPS do
+				ve.btree_reset()
+				local t0 = now_ms()
+				btree_inserted = ve.btree_insert()
+				local t1 = now_ms()
+				btree_contains = ve.btree_contains()
+				local t2 = now_ms()
+				btree_iter_sum = ve.btree_iter_sum()
+				local t3 = now_ms()
+				btree_reverse_sum = ve.btree_reverse_sum()
+				local t4 = now_ms()
+				assert(btree_inserted == MAP_N, "btree_insert mismatch: " .. tostring(btree_inserted))
+				assert(btree_contains == MAP_N, "btree_contains mismatch: " .. tostring(btree_contains))
+				assert(btree_iter_sum == btree_expected_sum, "btree_iter_sum mismatch: " .. tostring(btree_iter_sum))
+				assert(btree_reverse_sum == btree_expected_sum, "btree_reverse_sum mismatch: " .. tostring(btree_reverse_sum))
+				btree_insert_times[r] = t1 - t0
+				btree_contains_times[r] = t2 - t1
+				btree_iter_times[r] = t3 - t2
+				btree_reverse_times[r] = t4 - t3
+			end
+
+			map_results[#map_results + 1] = string.format("str_swiss_map: keys=%d reps=%d", MAP_N, MAP_REPS)
+			map_results[#map_results + 1] = format_trials("str_swiss_map_insert", map_insert_times)
+			map_results[#map_results + 1] = format_trials("str_swiss_map_contains", map_contains_times)
+			map_results[#map_results + 1] = format_trials("str_swiss_map_iteration", map_iter_times)
+			map_results[#map_results + 1] = format_trials("str_swiss_map_reverse_iteration", map_reverse_times)
+			map_results[#map_results + 1] = string.format("results_map: inserted=%.0f contains=%.0f iter_sum=%.0f reverse_sum=%.0f",
+				map_inserted, map_contains, map_iter_sum, map_reverse_sum)
+			map_results[#map_results + 1] = string.format("str_btree_map: keys=%d reps=%d", MAP_N, MAP_REPS)
+			map_results[#map_results + 1] = format_trials("str_btree_map_insert", btree_insert_times)
+			map_results[#map_results + 1] = format_trials("str_btree_map_contains", btree_contains_times)
+			map_results[#map_results + 1] = format_trials("str_btree_map_iteration", btree_iter_times)
+			map_results[#map_results + 1] = format_trials("str_btree_map_reverse_iteration", btree_reverse_times)
+			map_results[#map_results + 1] = string.format("results_btree_map: inserted=%.0f contains=%.0f iter_sum=%.0f reverse_sum=%.0f",
+				btree_inserted, btree_contains, btree_iter_sum, btree_reverse_sum)
+		else
+			map_results[#map_results + 1] = "map_bench: disabled (enable with /wowccbench maps or UI checkbox)"
 		end
 
 		local wasm_churn_sum = ve.wasm_churn(CHURN_N)
@@ -493,18 +568,17 @@ local function run_benchmark()
 		results[#results + 1] = format_trials("deque_push_back_0_to_n", deque_push_times)
 		results[#results + 1] = format_trials("deque_sum_loop", deque_sum_times)
 		results[#results + 1] = format_trials("deque_segment_sum_loop", deque_segment_sum_times)
+		for i = 1, #list_results do
+			results[#results + 1] = list_results[i]
+		end
 		results[#results + 1] = format_trials("lua_table_push_back_0_to_n", lua_push_times_simple)
 		results[#results + 1] = format_trials("lua_table_sum_loop", lua_sum_times_simple)
 		results[#results + 1] = string.format("results_simple: sum=%.0f", simple_expected)
 		results[#results + 1] = format_trials("lua_table_push_back", lua_push_times)
 		results[#results + 1] = format_trials("lua_table_append_only", lua_append_only_times)
-		results[#results + 1] = string.format("str_swiss_map: keys=%d reps=%d", MAP_N, MAP_REPS)
-		results[#results + 1] = format_trials("str_swiss_map_insert", map_insert_times)
-		results[#results + 1] = format_trials("str_swiss_map_contains", map_contains_times)
-		results[#results + 1] = format_trials("str_swiss_map_iteration", map_iter_times)
-		results[#results + 1] = format_trials("str_swiss_map_reverse_iteration", map_reverse_times)
-		results[#results + 1] = string.format("results_map: inserted=%.0f contains=%.0f iter_sum=%.0f reverse_sum=%.0f",
-			map_inserted, map_contains, map_iter_sum, map_reverse_sum)
+		for i = 1, #map_results do
+			results[#results + 1] = map_results[i]
+		end
 		results[#results + 1] = string.format("table_churn: tables=%d reps=%d", CHURN_N, CHURN_REPS)
 		results[#results + 1] = format_trials("lua_table_churn", lua_churn_times)
 		results[#results + 1] = format_trials("wasm_churn_no_tables", wasm_churn_times)
@@ -994,7 +1068,7 @@ local function show_frame(text)
 	frame:SetPoint("CENTER")
 	make_movable(frame)
 	if frame.TitleText then
-		frame.TitleText:SetText("WowccBench — /wowccbench dump | drag | click text + Ctrl+A/Ctrl+C")
+		frame.TitleText:SetText("WowccBench — /wowccbench [dump|maps|lists] | drag | click text + Ctrl+A/Ctrl+C")
 	end
 	local edit = CreateFrame("EditBox", nil, frame)
 	edit:SetMultiLine(true)
@@ -1020,6 +1094,32 @@ local function show_frame(text)
 		show_frame(new_text)
 	end)
 	frame.button = button
+	local map_toggle = CreateFrame("CheckButton", "WowccBenchMapToggle", frame, "ChatConfigCheckButtonTemplate")
+	map_toggle:SetSize(26, 26)
+	map_toggle:SetPoint("BOTTOMLEFT", 20, 12)
+	map_toggle:SetChecked(map_bench_enabled)
+	local map_toggle_text = map_toggle.Text or (type(getglobal) == "function" and getglobal("WowccBenchMapToggleText"))
+	if map_toggle_text then
+		map_toggle_text:SetText("Map benchmarks (slow)")
+	end
+	map_toggle:SetScript("OnClick", function(self)
+		map_bench_enabled = self:GetChecked() and true or false
+		print("[WowccBench] map benchmarks " .. (map_bench_enabled and "enabled" or "disabled"))
+	end)
+	frame.map_toggle = map_toggle
+	local list_toggle = CreateFrame("CheckButton", "WowccBenchListToggle", frame, "ChatConfigCheckButtonTemplate")
+	list_toggle:SetSize(26, 26)
+	list_toggle:SetPoint("BOTTOMLEFT", 230, 12)
+	list_toggle:SetChecked(list_bench_enabled)
+	local list_toggle_text = list_toggle.Text or (type(getglobal) == "function" and getglobal("WowccBenchListToggleText"))
+	if list_toggle_text then
+		list_toggle_text:SetText("List benchmark (slow)")
+	end
+	list_toggle:SetScript("OnClick", function(self)
+		list_bench_enabled = self:GetChecked() and true or false
+		print("[WowccBench] list benchmark " .. (list_bench_enabled and "enabled" or "disabled"))
+	end)
+	frame.list_toggle = list_toggle
 	frame:Show()
 end
 
@@ -1034,6 +1134,31 @@ SlashCmdList["WOWCCBENCH"] = function(msg)
 		end
 		print("[WowccBench] bit/math capability dump ready")
 		return
+	end
+	if cmd == "map" or cmd == "maps" or cmd == "map on" or cmd == "maps on" or cmd == "map off" or cmd == "maps off" then
+		if string.find(cmd, "on", 1, true) then
+			map_bench_enabled = true
+		elseif string.find(cmd, "off", 1, true) then
+			map_bench_enabled = false
+		else
+			map_bench_enabled = not map_bench_enabled
+		end
+		if WowccBenchFrame and WowccBenchFrame.map_toggle then
+			WowccBenchFrame.map_toggle:SetChecked(map_bench_enabled)
+		end
+		print("[WowccBench] map benchmarks " .. (map_bench_enabled and "enabled" or "disabled"))
+	elseif cmd == "list" or cmd == "lists" or cmd == "list on" or cmd == "lists on" or cmd == "list off" or cmd == "lists off" then
+		if string.find(cmd, "on", 1, true) then
+			list_bench_enabled = true
+		elseif string.find(cmd, "off", 1, true) then
+			list_bench_enabled = false
+		else
+			list_bench_enabled = not list_bench_enabled
+		end
+		if WowccBenchFrame and WowccBenchFrame.list_toggle then
+			WowccBenchFrame.list_toggle:SetChecked(list_bench_enabled)
+		end
+		print("[WowccBench] list benchmark " .. (list_bench_enabled and "enabled" or "disabled"))
 	end
 	local _, text = run_benchmark()
 	show_frame(text)

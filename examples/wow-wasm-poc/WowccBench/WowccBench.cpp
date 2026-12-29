@@ -2,6 +2,7 @@
 #include <cstdint>
 
 #include <fast_io_dsal/deque.h>
+#include <fast_io_dsal/str_swiss_map.h>
 #include <fast_io_dsal/vector.h>
 
 namespace
@@ -13,6 +14,23 @@ vec_type *vec_ptr{};
 using deq_type = ::fast_io::deque<::std::size_t>;
 alignas(deq_type) unsigned char deq_storage[sizeof(deq_type)];
 deq_type *deq_ptr{};
+
+inline constexpr ::std::size_t str_map_n{1024};
+inline constexpr ::std::size_t str_map_key_len{17};
+using str_map_type = ::fast_io::str_swiss_map<::std::size_t>;
+alignas(str_map_type) unsigned char str_map_storage[sizeof(str_map_type)];
+str_map_type *str_map_ptr{};
+char str_map_keys[str_map_n][str_map_key_len];
+
+inline void fill_str_map_key(::std::size_t index, char *out) noexcept
+{
+	out[0] = 'k';
+	for (::std::size_t d{}; d != 16; ++d)
+	{
+		out[16 - d] = static_cast<char>("0123456789abcdef"[index & 0xfu]);
+		index >>= 4u;
+	}
+}
 
 } // namespace
 
@@ -176,6 +194,20 @@ __attribute__((export_name("deque_sum_values")))
 	return static_cast<::std::int_least32_t>(sum);
 }
 
+__attribute__((export_name("deque_segment_sum_values")))
+::std::int_least32_t deque_segment_sum_values()
+{
+	::std::size_t sum{};
+	for (::std::size_t i{}, segs{deq_ptr->segments_count()}; i != segs; ++i)
+	{
+		for (auto const e : deq_ptr->const_nth_segment(i))
+		{
+			sum += e;
+		}
+	}
+	return static_cast<::std::int_least32_t>(sum);
+}
+
 __attribute__((export_name("deque_scope")))
 ::std::int_least32_t deque_scope(::std::size_t n)
 {
@@ -190,6 +222,78 @@ __attribute__((export_name("deque_scope")))
 		}
 	}
 	return static_cast<::std::int_least32_t>(sum);
+}
+
+__attribute__((export_name("swiss_fill_keys")))
+::std::int_least32_t swiss_fill_keys()
+{
+	for (::std::size_t i{}; i != str_map_n; ++i)
+	{
+		fill_str_map_key(i, str_map_keys[i]);
+	}
+	return static_cast<::std::int_least32_t>(str_map_n);
+}
+
+__attribute__((export_name("swiss_reset")))
+::std::int_least32_t swiss_reset()
+{
+	if (str_map_ptr != nullptr)
+	{
+		str_map_ptr->~str_map_type();
+		str_map_ptr = nullptr;
+	}
+	str_map_ptr = new (static_cast<void *>(str_map_storage)) str_map_type();
+	return 0;
+}
+
+__attribute__((export_name("swiss_insert")))
+::std::int_least32_t swiss_insert()
+{
+	::std::size_t inserted{};
+	for (::std::size_t i{}; i != str_map_n; ++i)
+	{
+		auto const result{
+			str_map_ptr->insert_key(::fast_io::string_view{str_map_keys[i], str_map_key_len}, i)};
+		inserted += result.inserted ? 1u : 0u;
+	}
+	return static_cast<::std::int_least32_t>(inserted);
+}
+
+__attribute__((export_name("swiss_contains")))
+::std::int_least32_t swiss_contains()
+{
+	::std::size_t count{};
+	for (::std::size_t i{}; i != str_map_n; ++i)
+	{
+		count += static_cast<::std::size_t>(
+			str_map_ptr->contains(::fast_io::string_view{str_map_keys[i], str_map_key_len}));
+	}
+	return static_cast<::std::int_least32_t>(count);
+}
+
+__attribute__((export_name("swiss_iter_sum")))
+::std::int_least32_t swiss_iter_sum()
+{
+	::std::size_t total{};
+	for (auto const &e : *str_map_ptr)
+	{
+		total += e.mapped() + e.key().size();
+	}
+	return static_cast<::std::int_least32_t>(total);
+}
+
+__attribute__((export_name("swiss_reverse_sum")))
+::std::int_least32_t swiss_reverse_sum()
+{
+	::std::size_t total{};
+	auto it{str_map_ptr->rbegin()};
+	auto const last{str_map_ptr->rend()};
+	for (; it != last; ++it)
+	{
+		auto const &e{*it};
+		total += e.mapped() + e.key().size();
+	}
+	return static_cast<::std::int_least32_t>(total);
 }
 
 __attribute__((export_name("wasm_churn")))

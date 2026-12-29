@@ -312,6 +312,10 @@ do
 	assert_eq("simd vec store1", e.memory.read32(addr + 4), 233)
 	assert_eq("simd vec store2", e.memory.read32(addr + 8), 270)
 	assert_eq("simd vec store3", e.memory.read32(addr + 12), 307)
+	local ce = load("simd_cmp.lua").instantiate({}).exports
+	assert_eq("simd i8x16 ops 0", ce.simd_i8x16_ops(0, 1), 308805219)
+	assert_eq("simd i8x16 ops 1", ce.simd_i8x16_ops(2139160320, 2155872257), 2318283127)
+	assert_eq("simd i8x16 ops 2", ce.simd_i8x16_ops(4294967295, 0), 2967388223)
 end
 
 print("wowcc wasm2lua runtime checks passed")

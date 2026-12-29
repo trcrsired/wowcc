@@ -101,8 +101,11 @@ Options (initial set; extend deliberately):
   `-fno-sanitize=memtag` explicitly disables it (the default).
 - `-fno-bounds-check`, `--no-bounds-check` — accepted for compatibility;
   linear-memory accesses are unchecked/UB by default. This flag additionally
-  omits the alignment fallback for i32 loads/stores, using direct cell access
-  (UB for misaligned accesses too).
+  omits the runtime alignment fallback when the Wasm load/store alignment hint
+  is at least 4 bytes, emitting direct 32-bit cell access (`__M[ea * 0.25]`).
+  Accesses whose hint is smaller use the unchecked unaligned helper path
+  (still without bounds checks). A misaligned access paired with an
+  erroneously high alignment hint is UB under this flag.
 - `-O0`, `-O1`, `-O2`, `-O3`, `-O...` — accepted and currently ignored.
 - `--check` — parse and validate only, no output.
 - `--help`, `--version`.

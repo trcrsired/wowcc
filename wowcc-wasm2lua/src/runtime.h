@@ -955,10 +955,29 @@ local function __mem_write16_unchecked(mem, addr, val)
   __mem_write8_unchecked(mem, addr + 1, math.floor(val / 256) % 256)
 end
 local function __mem_read32_unchecked(mem, addr)
-  return mem[addr * 0.25]
+  local b = addr % 4
+  if b == 0 then
+    return mem[addr * 0.25]
+  end
+  local cell = (addr - b) * 0.25
+  local factor = 2 ^ (b * 8)
+  local lo = math.floor(mem[cell] / factor)
+  local hi = mem[cell + 1] % factor
+  return lo + hi * 2 ^ (32 - b * 8)
 end
 local function __mem_write32_unchecked(mem, addr, val)
-  mem[addr * 0.25] = val
+  val = __u32(val)
+  local b = addr % 4
+  if b == 0 then
+    mem[addr * 0.25] = val
+    return
+  end
+  local cell = (addr - b) * 0.25
+  local factor = 2 ^ (b * 8)
+  local lo_bits = 32 - b * 8
+  local lo_mod = 2 ^ lo_bits
+  mem[cell] = (mem[cell] % factor) + (val % lo_mod) * factor
+  mem[cell + 1] = mem[cell + 1] - (mem[cell + 1] % factor) + math.floor(val / lo_mod)
 end
 W.mem_read8_unchecked = __mem_read8_unchecked
 W.mem_read16_unchecked = __mem_read16_unchecked
@@ -1397,7 +1416,99 @@ W.i64_extend32_s = __i64_extend32_s
 local function __simd_byte(v, off)
   return math.floor(__u32(v) / (2 ^ (off * 8))) % 256
 end
+local function __simd_i8x16_eq(a, b)
+  local r = 0
+  local p = 1
+  for i = 0, 3 do
+    if math.floor(a / p) % 256 == math.floor(b / p) % 256 then
+      r = r + 255 * p
+    end
+    p = p * 256
+  end
+  return r
+end
+local function __simd_i8x16_ne(a, b)
+  return 4294967295 - __simd_i8x16_eq(a, b)
+end
+local function __simd_i8x16_cmp(a, b, signed, lt)
+  local r = 0
+  local p = 1
+  for i = 0, 3 do
+    local x = math.floor(a / p) % 256
+    local y = math.floor(b / p) % 256
+    if signed then
+      if x >= 128 then x = x - 256 end
+      if y >= 128 then y = y - 256 end
+    end
+    local take = false
+    if lt then
+      take = x < y
+    else
+      take = x >= y
+    end
+    if take then
+      r = r + 255 * p
+    end
+    p = p * 256
+  end
+  return r
+end
+local function __simd_i8x16_lt_s(a, b)
+  return __simd_i8x16_cmp(a, b, true, true)
+end
+local function __simd_i8x16_lt_u(a, b)
+  return __simd_i8x16_cmp(a, b, false, true)
+end
+local function __simd_i8x16_gt_s(a, b)
+  return __simd_i8x16_cmp(b, a, true, true)
+end
+local function __simd_i8x16_gt_u(a, b)
+  return __simd_i8x16_cmp(b, a, false, true)
+end
+local function __simd_i8x16_ge_s(a, b)
+  return __simd_i8x16_cmp(a, b, true, false)
+end
+local function __simd_i8x16_ge_u(a, b)
+  return __simd_i8x16_cmp(a, b, false, false)
+end
+local function __simd_i8x16_le_s(a, b)
+  return __simd_i8x16_cmp(b, a, true, false)
+end
+local function __simd_i8x16_le_u(a, b)
+  return __simd_i8x16_cmp(b, a, false, false)
+end
+local function __simd_i8x16_bitmask(a0, a1, a2, a3)
+  local r = 0
+  if math.floor(a0 / 128) % 2 == 1 then r = r + 1 end
+  if math.floor(a0 / 32768) % 2 == 1 then r = r + 2 end
+  if math.floor(a0 / 8388608) % 2 == 1 then r = r + 4 end
+  if math.floor(a0 / 2147483648) % 2 == 1 then r = r + 8 end
+  if math.floor(a1 / 128) % 2 == 1 then r = r + 16 end
+  if math.floor(a1 / 32768) % 2 == 1 then r = r + 32 end
+  if math.floor(a1 / 8388608) % 2 == 1 then r = r + 64 end
+  if math.floor(a1 / 2147483648) % 2 == 1 then r = r + 128 end
+  if math.floor(a2 / 128) % 2 == 1 then r = r + 256 end
+  if math.floor(a2 / 32768) % 2 == 1 then r = r + 512 end
+  if math.floor(a2 / 8388608) % 2 == 1 then r = r + 1024 end
+  if math.floor(a2 / 2147483648) % 2 == 1 then r = r + 2048 end
+  if math.floor(a3 / 128) % 2 == 1 then r = r + 4096 end
+  if math.floor(a3 / 32768) % 2 == 1 then r = r + 8192 end
+  if math.floor(a3 / 8388608) % 2 == 1 then r = r + 16384 end
+  if math.floor(a3 / 2147483648) % 2 == 1 then r = r + 32768 end
+  return r
+end
 W.simd_byte = __simd_byte
+W.i8x16_eq = __simd_i8x16_eq
+W.i8x16_ne = __simd_i8x16_ne
+W.i8x16_lt_s = __simd_i8x16_lt_s
+W.i8x16_lt_u = __simd_i8x16_lt_u
+W.i8x16_gt_s = __simd_i8x16_gt_s
+W.i8x16_gt_u = __simd_i8x16_gt_u
+W.i8x16_ge_s = __simd_i8x16_ge_s
+W.i8x16_ge_u = __simd_i8x16_ge_u
+W.i8x16_le_s = __simd_i8x16_le_s
+W.i8x16_le_u = __simd_i8x16_le_u
+W.i8x16_bitmask = __simd_i8x16_bitmask
 )W2L";
 
 } // namespace wowcc::wasm2lua

@@ -8,6 +8,8 @@ local VEC_REPS = 5
 local SIMPLE_N = 4096
 local CHURN_N = 100000
 local CHURN_REPS = 5
+local MAP_N = 1024
+local MAP_REPS = 5
 
 local function now_ms()
 	if type(debugprofilestop) == "function" then
@@ -405,6 +407,8 @@ local function run_benchmark()
 		assert(ve.deque_sum_values() == lua_sum_table(lua_simple), "simple checksum mismatch")
 		local deque_push_times = {}
 		local deque_sum_times = {}
+		local deque_segment_sum_times = {}
+		assert(ve.deque_segment_sum_values() == simple_expected, "deque segment sum mismatch")
 		for r = 1, VEC_REPS do
 			ve.deque_reset()
 			local t0 = now_ms()
@@ -412,8 +416,11 @@ local function run_benchmark()
 			local t1 = now_ms()
 			ve.deque_sum_values()
 			local t2 = now_ms()
+			ve.deque_segment_sum_values()
+			local t3 = now_ms()
 			deque_push_times[r] = t1 - t0
 			deque_sum_times[r] = t2 - t1
+			deque_segment_sum_times[r] = t3 - t2
 		end
 		local lua_push_times_simple = {}
 		local lua_sum_times_simple = {}
@@ -425,6 +432,38 @@ local function run_benchmark()
 			local t2 = now_ms()
 			lua_push_times_simple[r] = t1 - t0
 			lua_sum_times_simple[r] = t2 - t1
+		end
+
+		local expected_map_mapped = MAP_N * (MAP_N - 1) / 2
+		local expected_map_sum = expected_map_mapped + MAP_N * 17
+		assert(ve.swiss_fill_keys() == MAP_N, "swiss_fill_keys mismatch")
+		local map_insert_times = {}
+		local map_contains_times = {}
+		local map_iter_times = {}
+		local map_reverse_times = {}
+		local map_inserted = 0
+		local map_contains = 0
+		local map_iter_sum = 0
+		local map_reverse_sum = 0
+		for r = 1, MAP_REPS do
+			ve.swiss_reset()
+			local t0 = now_ms()
+			map_inserted = ve.swiss_insert()
+			local t1 = now_ms()
+			map_contains = ve.swiss_contains()
+			local t2 = now_ms()
+			map_iter_sum = ve.swiss_iter_sum()
+			local t3 = now_ms()
+			map_reverse_sum = ve.swiss_reverse_sum()
+			local t4 = now_ms()
+			assert(map_inserted == MAP_N, "swiss_insert mismatch: " .. tostring(map_inserted))
+			assert(map_contains == MAP_N, "swiss_contains mismatch: " .. tostring(map_contains))
+			assert(map_iter_sum == expected_map_sum, "swiss_iter_sum mismatch: " .. tostring(map_iter_sum))
+			assert(map_reverse_sum == expected_map_sum, "swiss_reverse_sum mismatch: " .. tostring(map_reverse_sum))
+			map_insert_times[r] = t1 - t0
+			map_contains_times[r] = t2 - t1
+			map_iter_times[r] = t3 - t2
+			map_reverse_times[r] = t4 - t3
 		end
 
 		local wasm_churn_sum = ve.wasm_churn(CHURN_N)
@@ -453,11 +492,19 @@ local function run_benchmark()
 		results[#results + 1] = string.format("simple_container: n=%d reps=%d", SIMPLE_N, VEC_REPS)
 		results[#results + 1] = format_trials("deque_push_back_0_to_n", deque_push_times)
 		results[#results + 1] = format_trials("deque_sum_loop", deque_sum_times)
+		results[#results + 1] = format_trials("deque_segment_sum_loop", deque_segment_sum_times)
 		results[#results + 1] = format_trials("lua_table_push_back_0_to_n", lua_push_times_simple)
 		results[#results + 1] = format_trials("lua_table_sum_loop", lua_sum_times_simple)
 		results[#results + 1] = string.format("results_simple: sum=%.0f", simple_expected)
 		results[#results + 1] = format_trials("lua_table_push_back", lua_push_times)
 		results[#results + 1] = format_trials("lua_table_append_only", lua_append_only_times)
+		results[#results + 1] = string.format("str_swiss_map: keys=%d reps=%d", MAP_N, MAP_REPS)
+		results[#results + 1] = format_trials("str_swiss_map_insert", map_insert_times)
+		results[#results + 1] = format_trials("str_swiss_map_contains", map_contains_times)
+		results[#results + 1] = format_trials("str_swiss_map_iteration", map_iter_times)
+		results[#results + 1] = format_trials("str_swiss_map_reverse_iteration", map_reverse_times)
+		results[#results + 1] = string.format("results_map: inserted=%.0f contains=%.0f iter_sum=%.0f reverse_sum=%.0f",
+			map_inserted, map_contains, map_iter_sum, map_reverse_sum)
 		results[#results + 1] = string.format("table_churn: tables=%d reps=%d", CHURN_N, CHURN_REPS)
 		results[#results + 1] = format_trials("lua_table_churn", lua_churn_times)
 		results[#results + 1] = format_trials("wasm_churn_no_tables", wasm_churn_times)

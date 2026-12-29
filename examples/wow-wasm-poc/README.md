@@ -94,8 +94,9 @@ on Windows MSVC, the required sysroot is
 - Memory tagging disabled (`-fno-sanitize=memtag`)
 - Runtime stripped/minified with `-s` for the AddOn artifacts
 - `WowccBench` is built with `-fno-bounds-check` to measure the optimistic
-  upper bound with linear-memory bounds/alignment checks removed. The normal
-  compiler mode keeps Wasm bounds and alignment semantics.
+  upper bound with direct aligned cell accesses (runtime alignment-fallback
+  branches omitted when the Wasm alignment hint is at least 4 bytes). The
+  normal compiler mode keeps alignment-safe fallback paths.
 
 See each `rebuild.sh` for the exact commands. Generated Lua uses only the WoW
 Lua 5.1 sandbox: no `io`, `os`, `package`, `debug`, `_G` pollution, `goto`, or

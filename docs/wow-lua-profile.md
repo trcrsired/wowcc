@@ -175,7 +175,9 @@ speed.
     while preserving aliasing invalidation.
 - Linear-memory accesses are unchecked for speed: out-of-bounds accesses are
   undefined behavior (UB), not traps. Misaligned accesses use the byte helper
-  path unless `-fno-bounds-check` is given (direct cell access UB).
+  path; with `-fno-bounds-check`, accesses whose Wasm alignment hint is at
+  least 4 bytes emit direct cell access (UB if the hint is wrong), while
+  lower-hint accesses use the unchecked unaligned helper path.
 - `memory.grow` returns the old page count or `-1` on failure/maximum
   violation; new pages are zero.
 - Data segments are applied during module initialization at their constant or
@@ -243,7 +245,9 @@ covered by tests:
   locals/stack values flattened to four unsigned 32-bit lanes, `v128.const`,
   `v128.load`/`v128.store`, lane-wise `i32x4` add/sub/mul/neg/shifts/splat/
   replace/extract, `i32x4` bitmask/all-true, `v128` bitwise/bitselect/any-true,
-  and `i8x16.shuffle` (with a fast path for common 32-bit lane permutations);
+  `i8x16` equality/ordering comparisons (signed and unsigned) and
+  `i8x16.bitmask`, and `i8x16.shuffle` (with a fast path for common 32-bit
+  lane permutations);
   function parameters/results and globals of type `v128` are still rejected;
 - `call_indirect` with type checks and null/trap behavior;
 - multi-value function/block results;

@@ -9,7 +9,7 @@ WOWCC=${WOWCC:-$WOWCC_BUILD/wowcc}
 	-fno-unwind-tables -fno-asynchronous-unwind-tables -fno-ident \
 	-nostartfiles -Wl,--no-entry \
 	-Wl,--export=arith_loop -Wl,--export=fill_points -Wl,--export=inner_product \
-	-Wl,--export=vec_reset -Wl,--export=vec_reserve -Wl,--export=vec_push -Wl,--export=vec_push_unchecked -Wl,--export=vec_sum -Wl,--export=vec_scope_build -Wl,--export=vec_scope_reserved -Wl,--export=deque_reset -Wl,--export=deque_push_values -Wl,--export=deque_sum_values -Wl,--export=deque_scope -Wl,--export=wasm_churn \
+	-Wl,--export=vec_reset -Wl,--export=vec_reserve -Wl,--export=vec_push -Wl,--export=vec_push_unchecked -Wl,--export=vec_sum -Wl,--export=vec_scope_build -Wl,--export=vec_scope_reserved -Wl,--export=deque_reset -Wl,--export=deque_push_values -Wl,--export=deque_sum_values -Wl,--export=deque_scope -Wl,--export=deque_segment_sum_values -Wl,--export=swiss_fill_keys -Wl,--export=swiss_reset -Wl,--export=swiss_insert -Wl,--export=swiss_contains -Wl,--export=swiss_iter_sum -Wl,--export=swiss_reverse_sum -Wl,--export=wasm_churn \
 	-o WowccBench.wasm WowccBench.cpp
 "$WOWCC" --wasm2lua --target=vanillalua-wow -fno-sanitize=memtag -fno-bounds-check -s \
 	--wow-namespace=wasm2lua.WowccBench WowccBench.wasm -o WowccBenchModule.lua
